@@ -6542,7 +6542,11 @@ static void m68k_run_mmu040 (void)
 				cpu_cycles = (*cpufunctbl[regs.opcode])(regs.opcode);
 				cpu_cycles = adjust_cycles(cpu_cycles);
 				regs.instruction_cnt++;
-				regs.ce020extracycles++;
+
+				// Hack not needed anymore if 68020
+				if (currprefs.cpu_model != 68020 || currprefs.m68k_speed < 0) {
+					regs.ce020extracycles++;
+				}
 
 #ifdef WINUAE_FOR_HATARI
 				M68000_AddCycles(cpu_cycles * 2 / CYCLE_UNIT);
