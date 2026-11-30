@@ -87,7 +87,7 @@ if ! diff -q "$testdir/$compare.old" "$testdir/$compare.new" ; then
 	cat "$testdir/log.txt"
 	echo "-----------------------------------------------------"
 	echo "Profiler output differences:"
-	diff -u "$testdir/$compare".*
+	diff -u "$testdir/$compare.old" "$testdir/$compare.new"
 	echo "-----------------------------------------------------"
 	echo "Test FAILED, profile output differs!"
 	echo "=> replace with *.new, *if* change was valid."
