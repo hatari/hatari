@@ -57,4 +57,11 @@
  * (used automatically on gemdos >=0.15) */
 #define GEMDOS_FILE_ATTRIB_WRITECLOSE    0x20
 
+/* TOS v1.04-v3.x & EmuTOS allow attrib writes only with these bits */
+#define GEMDOS_FILE_ATTRIBS_NORMAL (\
+	GEMDOS_FILE_ATTRIB_WRITECLOSE |\
+	GEMDOS_FILE_ATTRIB_SYSTEM_FILE |\
+	GEMDOS_FILE_ATTRIB_HIDDEN |\
+	GEMDOS_FILE_ATTRIB_READONLY)
+
 #endif /* HATARI_GEMDOS_DEFINES_H */

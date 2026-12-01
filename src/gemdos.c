@@ -2695,11 +2695,38 @@ static bool GemDOS_Fattrib(uint32_t Params)
 	}
 	mode = FileStat.st_mode;
 
+	switch (mode & S_IFMT)
+	{
+	case S_IFREG:
+		/* normal file */
+		break;
+	case S_IFDIR:
+		/* only TOS4 supports dir attribs read/write */
+		if (TosVersion >= 0x0400)
+			break;
+		/* fallthrough */
+	default:
+		/* cannot modify special files */
+		Regs[REG_D0] = GEMDOS_EFILNF;
+		return true;
+	}
+
 	if (nRwFlag == 0)
 	{
 		/* Read attributes */
 		Regs[REG_D0] = GemDOS_ConvertAttribute(mode, sActualFileName);
 		return true;
+	}
+
+	/* modifying bits unsupported by TOS return error */
+	if (nAttrib & ~GEMDOS_FILE_ATTRIBS_NORMAL)
+	{
+		const int tos4_allowed = GEMDOS_FILE_ATTRIBS_NORMAL|GEMDOS_FILE_ATTRIB_SUBDIRECTORY;
+		if (TosVersion < 0x0400 || (nAttrib & ~tos4_allowed))
+		{
+			Regs[REG_D0] = GEMDOS_EACCDN;
+			return true;
+		}
 	}
 
 	/* prevent modifying access rights both on write & auto-protected devices */
@@ -2710,6 +2737,7 @@ static bool GemDOS_Fattrib(uint32_t Params)
 		return true;
 	}
 
+	/* file <=> folder type change is not allowed */
 	if (nAttrib & GEMDOS_FILE_ATTRIB_SUBDIRECTORY)
 	{
 		if (!S_ISDIR(mode))
