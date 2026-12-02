@@ -69,6 +69,7 @@ Emulator improvements:
   - Fix: do not show recording in progress, if starting it failed
   - Audio + video recording functionality moved to its own dialog
   - Number field values can now also be typed in
+  - Better GUI button text centering
 - GEMDOS HD:
   - Fix: "Show parent" items missing from TeraDesk folder windows
   - Fix: Curly braces are valid GEMDOS file name characters

@@ -493,11 +493,12 @@ static void SDLGui_DrawBox(const SGOBJ *bdlg, int objnum)
  */
 static void SDLGui_DrawButton(const SGOBJ *bdlg, int objnum)
 {
-	int x,y;
+	int x,y,xoff;
 
 	SDLGui_DrawBox(bdlg, objnum);
 
-	x = (bdlg[0].x + bdlg[objnum].x + (bdlg[objnum].w-SDLGui_TextLen(bdlg[objnum].txt))/2) * sdlgui_fontwidth;
+	xoff = ((bdlg[objnum].w - SDLGui_TextLen(bdlg[objnum].txt)) * sdlgui_fontwidth) / 2;
+	x = (bdlg[0].x + bdlg[objnum].x) * sdlgui_fontwidth + xoff;
 	y = (bdlg[0].y + bdlg[objnum].y + (bdlg[objnum].h-1)/2) * sdlgui_fontheight;
 
 	if (bdlg[objnum].state & SG_SELECTED)
