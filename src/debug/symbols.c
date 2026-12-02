@@ -60,7 +60,10 @@ const char Symbols_fileid[] = "Hatari symbols.c";
 static symbol_list_t *CpuSymbolsList;
 static symbol_list_t *DspSymbolsList;
 
-/* path for last loaded program (through GEMDOS HD emulation) */
+/* Path for last program loaded through GEMDOS HD emulation.
+ * If set, signifies that symbols can be loaded for it
+ * (current basepage with sections offsets matches it).
+ */
 static char *CurrentProgramPath;
 /* prevent repeated failing on every debugger invocation */
 static bool AutoLoadFailed;
@@ -385,7 +388,7 @@ static symbol_list_t* Symbols_Load(const char *filename, const uint32_t *offsets
 		const char *last = CurrentProgramPath;
 		if (!last) {
 			/* "pc=text" breakpoint used as point for loading program symbols gives false hits during bootup */
-			fprintf(stderr, "WARNING: no program loaded yet (through GEMDOS HD emu)!\n");
+			fprintf(stderr, "WARNING: no program loaded (through GEMDOS HD emu)!\n");
 		} else if (strcmp(last, filename) != 0) {
 			fprintf(stderr, "WARNING: given program doesn't match last program executed by GEMDOS HD emulation:\n\t%s\n", last);
 		}
@@ -938,6 +941,21 @@ static void Symbols_Show(symbol_list_t* list, const char *sortcmd, const char *f
 /* ---------------- binary load handling ------------------ */
 
 /**
+ * Specify that there is no program any more for
+ * which symbols could be loaded.
+ *
+ * Called on Ptermres().
+ */
+void Symbols_ExitCurrentProgram(void)
+{
+	if (CurrentProgramPath) {
+		free(CurrentProgramPath);
+		CurrentProgramPath = NULL;
+	}
+	AutoLoadFailed = false;
+}
+
+/**
  * If autoloading is enabled and program symbols are present,
  * remove them along with program path.
  *
@@ -947,9 +965,6 @@ static void Symbols_Show(symbol_list_t* list, const char *sortcmd, const char *f
 void Symbols_RemoveCurrentProgram(void)
 {
 	if (CurrentProgramPath) {
-		free(CurrentProgramPath);
-		CurrentProgramPath = NULL;
-
 		if (CpuSymbolsList && CpuSymbolsAreFor == SYMBOLS_FOR_PROGRAM &&
 		    ConfigureParams.Debugger.nSymbolsAutoLoad) {
 			Symbols_Free(CpuSymbolsList);
@@ -958,7 +973,7 @@ void Symbols_RemoveCurrentProgram(void)
 			CpuSymbolsList = NULL;
 		}
 	}
-	AutoLoadFailed = false;
+	Symbols_ExitCurrentProgram();
 }
 
 /**

@@ -52,7 +52,8 @@ extern int Symbols_GetDspCodeIndex(uint32_t addr);
 /* how many TEXT symbols are loaded */
 extern int Symbols_CpuCodeCount(void);
 extern int Symbols_DspCodeCount(void);
-/* handlers for automatic program symbol loading */
+/* handlers for automatic program symbol loading / removal */
+extern void Symbols_ExitCurrentProgram(void);
 extern void Symbols_RemoveCurrentProgram(void);
 extern void Symbols_ChangeCurrentProgram(const char *path);
 extern void Symbols_ShowCurrentProgramPath(FILE *fp);

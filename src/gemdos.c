@@ -3450,6 +3450,10 @@ static bool GemDOS_Ptermres(uint32_t Params)
 		  STMemory_ReadLong(Params), (int16_t)STMemory_ReadWord(Params+SIZE_WORD),
 		  CallingPC);
 	GemDOS_TerminateClose();
+	/* current basepage (with section offsets needed for symbol loading)
+	 * will not point to the program any more
+	 */
+	Symbols_ExitCurrentProgram();
 	return false;
 }
 

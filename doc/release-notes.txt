@@ -118,6 +118,8 @@ Emulator improvements:
     anymore print info on its internal workings
   - Backtrace format is now more similar to Gdb
 - Symbols:
+  - Fix: crash on entering debugger after TSR on GEMDOS HD has
+    called Ptermres() whe symbols have not been loaded for it
   - Always ignore unnamed symbols (= note instead of warnings)
   - Symbol autoloading loads all symbol types, not just TEXT symbols
   - Symbol offsets for "symbols prg" are taken from program basepage
