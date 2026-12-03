@@ -1151,7 +1151,7 @@ static inline void ide_set_irq(IDEState *s)
 	if (!(s->cmd & IDE_CTRL_DISABLE_IRQ))
 	{
 		/* Set IRQ (set line to low) */
-		MFP_GPIP_Set_Line_Input ( pMFP_Main , MFP_GPIP_LINE_FDC_HDC , MFP_GPIP_STATE_LOW );
+		HDC_Set_Line_IRQ_MFP ( HDC_IRQ_ON );
 	}
 }
 
@@ -2445,7 +2445,7 @@ static uint32_t ide_ioport_read(IDEState *ide_if, uint32_t addr)
 			ret = s->status;
 
 		/* Clear IRQ (set line to high) */
-		MFP_GPIP_Set_Line_Input ( pMFP_Main , MFP_GPIP_LINE_FDC_HDC , MFP_GPIP_STATE_HIGH );
+		HDC_Set_Line_IRQ_MFP ( HDC_IRQ_OFF );
 		break;
 	}
 	LOG_TRACE(TRACE_IDE, "IDE: read addr=0x%x reg='%s' val=%02x\n",

@@ -13,6 +13,9 @@
 
 #include <sys/types.h>  /* For off_t */
 
+#define	HDC_IRQ_ON			0	/* O/low sets IRQ line */
+#define	HDC_IRQ_OFF			1	/* 1/high clears IRQ line */
+
 /* Opcodes */
 /* The following are multi-sector transfers with seek implied */
 #define HD_VERIFY_TRACK    0x05               /* Verify track */

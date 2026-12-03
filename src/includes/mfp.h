@@ -175,6 +175,7 @@ extern void	MFP_TT_InterruptHandler_TimerB(void);
 extern void	MFP_TT_InterruptHandler_TimerC(void);
 extern void	MFP_TT_InterruptHandler_TimerD(void);
 
+extern void	MFP_Main_GPIP5_Do_Line_Input ( void );
 extern void	MFP_GPIP_ReadByte ( void );
 extern void	MFP_ActiveEdge_ReadByte ( void );
 extern void	MFP_DataDirection_ReadByte ( void );

@@ -2280,8 +2280,7 @@ void FDC_SetIRQ ( uint8_t IRQ_Source )
 	else
 	{
 		/* Set line to low/0 to request interrupt */
-		FDC.IRQ_Line_FDC = MFP_GPIP_STATE_LOW;
-		MFP_GPIP_Set_Line_Input ( pMFP_Main , MFP_GPIP_LINE_FDC_HDC , MFP_GPIP_STATE_LOW );
+		FDC_Set_Line_IRQ_MFP ( FDC_IRQ_ON );
 		LOG_TRACE(TRACE_FDC, "fdc set irq 0x%x source 0x%x VBL=%d HBL=%d\n" , FDC.IRQ_Signal , IRQ_Source , nVBLs , nHBL );
 	}
 
@@ -2314,8 +2313,7 @@ void FDC_ClearIRQ ( void )
 	if ( ( FDC.IRQ_Signal & FDC_IRQ_SOURCE_FORCED ) == 0 )
 	{
 		FDC.IRQ_Signal = 0;
-		FDC.IRQ_Line_FDC = MFP_GPIP_STATE_HIGH;
-		MFP_GPIP_Set_Line_Input ( pMFP_Main , MFP_GPIP_LINE_FDC_HDC , MFP_GPIP_STATE_HIGH );
+		FDC_Set_Line_IRQ_MFP ( FDC_IRQ_OFF );
 		LOG_TRACE(TRACE_FDC, "fdc clear irq VBL=%d HBL=%d\n" , nVBLs , nHBL );
 	}
 
@@ -2327,6 +2325,27 @@ void FDC_ClearIRQ ( void )
 }
 
 
+
+/*-----------------------------------------------------------------------*/
+/**
+ * Set or reset the FDC's IRQ line
+ *
+ * IRQ signal is inverted (0/low irq set, 1/high irq cleared)
+ *
+ * The FDC and HDC IRQ signals are and-connected to GPIP5 on the MFP
+ */
+void	FDC_Set_Line_IRQ_MFP ( uint8_t bit )
+{
+	uint8_t		Line_State;
+
+	if ( bit == FDC_IRQ_ON )
+		Line_State = MFP_GPIP_STATE_LOW;
+	else
+		Line_State = MFP_GPIP_STATE_HIGH;
+
+	FDC.IRQ_Line_FDC = Line_State;
+	MFP_Main_GPIP5_Do_Line_Input();
+}
 
 
 /*-----------------------------------------------------------------------*/

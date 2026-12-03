@@ -1086,7 +1086,10 @@ void    HDC_MemorySnapShot_Capture(bool bSave)
 
 /*-----------------------------------------------------------------------*/
 /**
- * Set or reset the HDC / ACSI's IRQ line
+ * Set or reset the HDC's IRQ line
+ *  - on STF/STE/megaSTE/TT, this line is connected to the ACSI's IRQ line
+ *  - on Falcon, this line is connected to IDE's IRQ line
+ *
  * IRQ signal is inverted (0/low irq set, 1/high irq cleared)
  *
  * The FDC and HDC IRQ signals are and-connected to GPIP5 on the MFP
@@ -1101,8 +1104,7 @@ void	HDC_Set_Line_IRQ_MFP ( uint8_t bit )
 		Line_State = MFP_GPIP_STATE_HIGH;
 
 	IRQ_Line_HDC = Line_State;
-
-	MFP_GPIP_Set_Line_Input ( pMFP_Main , MFP_GPIP_LINE_FDC_HDC , Line_State );
+	MFP_Main_GPIP5_Do_Line_Input();
 }
 
 

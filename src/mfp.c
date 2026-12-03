@@ -336,8 +336,8 @@ Input -----/             |         ------------------------              |      
                 Falcon : DSP, active low (0=HREQ set, 1=HREQ not set)
       4 (I)   : ACIAs 6850 (ikbd and midi), active low (0=IRQ set for ACIA 1 and/or 2, 1=IRQ not set for neither ACIA 1 nor 2)
       5 (I)   : FDC/HD, active low (0=IRQ set, 1=IRQ not set)
-                STF/STE/megaSTE/TT : FDC/ACSI (0=IRQ set for FDC and/or ACSI, 1=IRQ not set for FDC nor ACSI)
-                Falcon : FDC/IDE/SCSI (0=IRQ set for FDC and/or IDE and/or SCSI, 1=IRQ not set for FDC nor IDE nor SCSI)
+                 - STF/STE/megaSTE/TT : FDC/ACSI (0=IRQ set for FDC and/or ACSI, 1=IRQ not set for FDC nor ACSI)
+                 - Falcon : FDC/IDE/SCSI (0=IRQ set for FDC and/or IDE and/or SCSI, 1=IRQ not set for FDC nor IDE nor SCSI)
       6 (I)   : rs232 port, ring indicator (RI) signal
       7 (I)   : monochrome monitor detect (0=monochrome, 1=color) and/or dma sound (0=idle, 1=play)
                 STF : monochrome monitor detect (0=monochrome, 1=color)
@@ -421,6 +421,7 @@ static bool	MFP_InterruptRequest ( MFP_STRUCT *pMFP , int Int , uint8_t Bit , ui
 static int	MFP_CheckPendingInterrupts ( MFP_STRUCT *pMFP );
 static void	MFP_GPIP_Update_Interrupt ( MFP_STRUCT *pMFP , uint8_t GPIP_old , uint8_t GPIP_new , uint8_t AER_old , uint8_t AER_new , uint8_t DDR_old , uint8_t DDR_new );
 
+static uint8_t	MGP_GPIP_NOT_State ( uint8_t State );
 static uint8_t	MFP_Main_Compute_GPIP7 ( void );
 static uint8_t	MFP_Main_Compute_GPIP5_FDC_HDC ( void );
 static uint8_t	MFP_Main_Compute_GPIP4_LINE_ACIA ( void );
@@ -1898,6 +1899,17 @@ void	MFP_TT_InterruptHandler_TimerD ( void )
 
 /*-----------------------------------------------------------------------*/
 /**
+ * Return "not state" for a GPIP state value
+ */
+static uint8_t	MGP_GPIP_NOT_State ( uint8_t State )
+{
+	if ( State == MFP_GPIP_STATE_HIGH )	return MFP_GPIP_STATE_LOW;
+	else					return MFP_GPIP_STATE_HIGH;
+}
+
+
+/*-----------------------------------------------------------------------*/
+/**
  * Handle read from GPIP register (0xfffa01 or 0xfffa81)
  * We call a different function depending on the MFP (Main or TT) as all
  * the bits are specific
@@ -1917,7 +1929,7 @@ void	MFP_GPIP_ReadByte ( void )
  * This bit can be a combination of the monochrome monitor signal and
  * the dma sound status (depending on the machine type)
  */
-uint8_t    MFP_Main_Compute_GPIP7 ( void )
+static uint8_t    MFP_Main_Compute_GPIP7 ( void )
 {
 	uint8_t	Bit;
 
@@ -1953,15 +1965,36 @@ uint8_t    MFP_Main_Compute_GPIP7 ( void )
  * Compute value of GPIP bit 5 for main MFP.
  * This bit is a AND between the FDC and HDC's IRQ (because input
  * IRQ lines are active low, IRQ is set when line's value is 0)
+ *
+ * On Falcon, FDC's IRQ is combined with SCSI's NOT_IRQ as XDISKINT
+ *  -> if result is 0 then IRQ is set for FDC and/or SCSI
+ *  -> if result is 1 then IRQ is clear for both FDC and SCSI
  */
 static uint8_t	MFP_Main_Compute_GPIP5_FDC_HDC ( void )
 {
 	uint8_t	Bit;
 
-	/* Bit=O : IRQ ON      Bit=1 : IRQ OFF */
 	Bit = FDC_Get_Line_IRQ_MFP() & HDC_Get_Line_IRQ_MFP();
 
+	/* On Falcon, take SCSI's IRQ in account */
+	if (Config_IsMachineFalcon())
+		Bit &= MGP_GPIP_NOT_State ( Ncr5380_Get_Line_IRQ_MFP() );
+
 	return Bit;
+}
+
+
+/*
+ * When IRQ change for FDC or HDC or Falcon's SCSI, we call this function
+ * to get the state to set on GPIP5 as input
+ */
+void	MFP_Main_GPIP5_Do_Line_Input ( void )
+{
+	uint8_t		Line_State;
+
+	Line_State = MFP_Main_Compute_GPIP5_FDC_HDC();
+
+	MFP_GPIP_Set_Line_Input ( pMFP_Main , MFP_GPIP_LINE_FDC_HDC , Line_State );
 }
 
 
@@ -1971,7 +2004,7 @@ static uint8_t	MFP_Main_Compute_GPIP5_FDC_HDC ( void )
  * This bit is a OR between the 2 ACIA's IRQ for IKBD and Midi
  * NOTE : signal is active low on ACIA, IRQ is set when line's value is 0
  */
-uint8_t    MFP_Main_Compute_GPIP4_LINE_ACIA ( void )
+static uint8_t    MFP_Main_Compute_GPIP4_LINE_ACIA ( void )
 {
 	uint8_t	Bit;
 

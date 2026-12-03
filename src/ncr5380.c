@@ -1186,13 +1186,14 @@ void Ncr5380_TT_DMA_Ctrl_WriteWord(void)
 /*-----------------------------------------------------------------------*/
 /**
  * Set or reset the NCR5380's IRQ line
+ * IRQ line is active high (0/low irq cleared, 1/high irq set)
  *
  * On Falcon :
- *   IRQ signal is inverted (0/low irq set, 1/high irq cleared)
- *   IRQ signal is and-connected with FDC IRQ signal on MFP GPIP5
+ *   IRQ signal is combined with FDC IRQ signal in the DMA chip as new output
+ *     signal XDISKINT which is active low (0/low irq set, 1/high irq cleared)
+ *     XDISKINT is then and-connected with IDE IRQ signal on MFP GPIP5
  *
  * On TT :
- *   IRQ signal is active high (0/low irq cleared, 1/high irq set)
  *   IRQ signal is connected to TT MFP GPIP7
  */
 static void Ncr5380_Change_IRQ ( uint8_t bit )
@@ -1201,25 +1202,22 @@ static void Ncr5380_Change_IRQ ( uint8_t bit )
 
 	LOG_TRACE ( TRACE_SCSIDRV, "ncr5380 set irq line val=%d (%s) VBL=%d HBL=%d\n" , bit , bit==NCR5380_IRQ_ON ? "on" : "off" , nVBLs , nHBL );
 
+	if ( bit == NCR5380_IRQ_ON )
+		Line_State = MFP_GPIP_STATE_HIGH;
+	else
+		Line_State = MFP_GPIP_STATE_LOW;
+
+	Ncr5380_IRQ_Line = Line_State;
+
 	if (Config_IsMachineFalcon())
 	{
-		/* IRQ is connected to MFP GPIP5 (with FDC) */
-		if ( bit == NCR5380_IRQ_ON )
-			HDC_Set_Line_IRQ_MFP ( HDC_IRQ_ON );
-		else
-			HDC_Set_Line_IRQ_MFP ( HDC_IRQ_OFF );	/* Connected to MFP GPIP5 (with FDC) */
+		/* IRQ is combined with FDC's IRQ as XDISKINT and with HDC's IRQ, update GPIP5 */
+		MFP_Main_GPIP5_Do_Line_Input();
 	}
 
 	else if (Config_IsMachineTT())
 	{
 		/* IRQ is connected to TT MFP GPIP7. IRQ is active high */
-		if ( bit == NCR5380_IRQ_ON )
-			Line_State = MFP_GPIP_STATE_HIGH;
-		else
-			Line_State = MFP_GPIP_STATE_LOW;
-
-		Ncr5380_IRQ_Line = Line_State;
-
 		MFP_GPIP_Set_Line_Input ( pMFP_TT , MFP_TT_GPIP_LINE_SCSI_NCR , Line_State );
 	}
 }
