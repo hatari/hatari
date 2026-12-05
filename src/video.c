@@ -3935,6 +3935,17 @@ static void Video_CopyScreenLineColor(void)
 			ShifterFrame.ShifterLines[ nHBL ].DisplayStartCycle  , ShifterFrame.ShifterLines[ nHBL ].DisplayEndCycle );
 	}
 
+	/* If a line is left+2 / right-2 but the whole screen is in 50 Hz, then it's a normal 60 Hz line, */
+	/* not a 50 Hz line with different borders */
+	/* TODO : in that case the line should be shifted 4 pixels to the left */
+	if ( ( nScreenRefreshRate == VIDEO_50HZ )
+	  && ( ( LineBorderMask & ( BORDERMASK_LEFT_PLUS_2 | BORDERMASK_RIGHT_MINUS_2 ) ) == ( BORDERMASK_LEFT_PLUS_2 | BORDERMASK_RIGHT_MINUS_2 ) ) )
+	{
+		/* TODO : use STF_PixelScroll to shift line 4 pixels to the left */
+		LineBorderMask &= ~( BORDERMASK_LEFT_PLUS_2 | BORDERMASK_RIGHT_MINUS_2 );
+		LOG_TRACE ( TRACE_VIDEO_BORDER_H , "cancel left+2 / right-2, normal 60Hz line on 50 Hz screen %d<->%d\n" ,
+			ShifterFrame.ShifterLines[ nHBL ].DisplayStartCycle  , ShifterFrame.ShifterLines[ nHBL ].DisplayEndCycle );
+	}
 
 	/* FIXME [NP] : when removing left border and displaying med res at 60 Hz on STE, we have a 3 pixel shift */
 	/* to correct to have bitmaps and color changes in sync. */
