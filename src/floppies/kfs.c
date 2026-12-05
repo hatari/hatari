@@ -147,8 +147,7 @@ void	KFS_MemorySnapShot_Capture(bool bSave)
  */
 bool KFS_FileNameIsKFS ( const char *pszFileName, bool bAllowGZ )
 {
-	return FileName_DoesExtensionMatch(pszFileName, ".raw")
-		|| (bAllowGZ && FileName_DoesExtensionMatch(pszFileName, ".raw.gz"));
+	return FileName_DoesExtensionMatchGz(pszFileName, ".raw", bAllowGZ);
 }
 
 

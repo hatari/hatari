@@ -120,8 +120,7 @@ void SCP_MemorySnapShot_Capture(bool bSave)
  */
 bool SCP_FileNameIsSCP(const char *pszFileName, bool bAllowGZ)
 {
-	return FileName_DoesExtensionMatch(pszFileName, ".scp")
-		|| (bAllowGZ && FileName_DoesExtensionMatch(pszFileName, ".scp.gz"));
+	return FileName_DoesExtensionMatchGz(pszFileName, ".scp", bAllowGZ);
 }
 
 

@@ -106,8 +106,7 @@ typedef struct
  */
 bool MSA_FileNameIsMSA(const char *pszFileName, bool bAllowGZ)
 {
-	return FileName_DoesExtensionMatch(pszFileName, ".msa")
-	       || (bAllowGZ && FileName_DoesExtensionMatch(pszFileName, ".msa.gz"));
+	return FileName_DoesExtensionMatchGz(pszFileName, ".msa", bAllowGZ);
 }
 
 

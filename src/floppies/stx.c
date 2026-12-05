@@ -295,8 +295,7 @@ void STX_MemorySnapShot_Capture(bool bSave)
  */
 bool STX_FileNameIsSTX(const char *pszFileName, bool bAllowGZ)
 {
-	return FileName_DoesExtensionMatch(pszFileName, ".stx")
-	       || (bAllowGZ && FileName_DoesExtensionMatch(pszFileName, ".stx.gz"));
+	return FileName_DoesExtensionMatchGz(pszFileName, ".stx", bAllowGZ);
 }
 
 

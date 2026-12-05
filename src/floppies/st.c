@@ -45,8 +45,7 @@ int __feature_imagefs_is_file = 1;
  */
 bool ST_FileNameIsST(const char *pszFileName, bool bAllowGZ)
 {
-	return FileName_DoesExtensionMatch(pszFileName, ".st")
-	       || (bAllowGZ && FileName_DoesExtensionMatch(pszFileName, ".st.gz"));
+	return FileName_DoesExtensionMatchGz(pszFileName, ".st", bAllowGZ);
 }
 
 

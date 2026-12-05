@@ -177,13 +177,11 @@ void IPF_Caps_MemorySnapShot_Capture(bool bSave)
 bool IPF_FileNameIsIPF(const char *pszFileName, bool bAllowGZ)
 {
 #ifdef HAVE_CAPSIMAGE
-	if (bUseCapsLib && (FileName_DoesExtensionMatch(pszFileName, ".ctr" )
-	    || (bAllowGZ && FileName_DoesExtensionMatch(pszFileName, ".ctr.gz"))))
+	if (bUseCapsLib && (FileName_DoesExtensionMatchGz(pszFileName, ".ctr", bAllowGZ)))
 		return true;
 #endif
 
-	return FileName_DoesExtensionMatch(pszFileName, ".ipf" )
-	       || (bAllowGZ && FileName_DoesExtensionMatch(pszFileName, ".ipf.gz"));
+	return FileName_DoesExtensionMatchGz(pszFileName, ".ipf", bAllowGZ);
 }
 
 

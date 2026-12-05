@@ -54,18 +54,40 @@ void FileName_AddSlashToEnd(char *pszFileName)
 
 
 /**
- * Does filename's extension match? If so, return TRUE
+ * Does filename's extension match, with optional ".gz" suffix?
+ * If so, return true.
  */
-bool FileName_DoesExtensionMatch(const char *pszFileName, const char *pszExtension)
+bool FileName_DoesExtensionMatchGz(const char *filename, const char *ext, bool allow_gz)
 {
-	if (strlen(pszFileName) < strlen(pszExtension))
+	int fnamelen = strlen(filename);
+	int extlen =  strlen(ext);
+
+	if (fnamelen < extlen)
 		return false;
-	/* Is matching extension? */
-	if (!strcasecmp(&pszFileName[strlen(pszFileName)-strlen(pszExtension)], pszExtension))
+
+	/* Does the extension match? */
+	if (!strcasecmp(&filename[fnamelen - extlen], ext))
 		return true;
+
+	/* Check with additional .gz extension: */
+	if (allow_gz)
+	{
+		return fnamelen >= extlen + 3
+		       && !memcmp(&filename[fnamelen - 3 - extlen], ext, extlen)
+		       && !memcmp(&filename[fnamelen - 3], ".gz", 3);
+	}
 
 	/* No */
 	return false;
+}
+
+
+/**
+ * Does filename's extension match? If so, return true.
+ */
+bool FileName_DoesExtensionMatch(const char *pszFileName, const char *pszExtension)
+{
+	return FileName_DoesExtensionMatchGz(pszFileName, pszExtension, false);
 }
 
 

@@ -151,8 +151,7 @@ static struct {
  */
 bool DIM_FileNameIsDIM(const char *pszFileName, bool bAllowGZ)
 {
-	return FileName_DoesExtensionMatch(pszFileName, ".dim")
-	       || (bAllowGZ && FileName_DoesExtensionMatch(pszFileName, ".dim.gz"));
+	return FileName_DoesExtensionMatchGz(pszFileName, ".dim", bAllowGZ);
 }
 
 
