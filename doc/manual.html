@@ -2759,10 +2759,15 @@ host system and the emulated Atari, but there are also several
 <strong>limitations</strong>:
 </p>
 <ul>
+<li>Original TOS versions initialize some things (e.g. _hz200 needed
+for printing) only several seconds after boot, but GEMDOS HD is so
+fast that programs run from AUTO-folder may start before that, and not
+work correctly if they rely on such functionality. Workaround: start
+them later (e.g. after "sleep_4s.prg" helper), or use EmuTOS.</li>
 <li>Directory entries are returned in a (case-insensitively) sorted
 order, for consistency.  E.g. moving files to a different directory and
 back (without changing their names) like AUTOSORT does, doesn't change
-that order. You need to rename the files.</li>
+that order. Workaround: rename the files.</li>
 <li>Names which are not valid TOS directory or file names, are converted
 to a valid format; too long file names are truncated (like TOS does),
 and invalid GEMDOS characters replaced with valid ones. If there are
