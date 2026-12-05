@@ -426,7 +426,9 @@ void FileName_MakeAbsolute(char *pFileName)
 	}
 	else
 	{
-		if (!File_GetCWD(pTempName, FILENAME_MAX))
+		/* FileName_AddSlashToEnd needs space for one additional char,
+		 * so use "FILENAME_MAX - 1" for File_GetCWD here: */
+		if (!File_GetCWD(pTempName, FILENAME_MAX - 1))
 		{
 			perror("FileName_MakeAbsolute - getcwd");
 			free(pTempName);
