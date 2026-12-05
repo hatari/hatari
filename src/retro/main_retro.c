@@ -179,6 +179,8 @@ RETRO_API void retro_init(void)
 	const char *system_dir = NULL;
 	struct retro_log_callback logging;
 
+	has_gz_support = false;
+
 	/* Register log call back */
 	if (environment_cb(RETRO_ENVIRONMENT_GET_LOG_INTERFACE, &logging))
 	{

@@ -16,6 +16,11 @@ const char FileName_fileid[] = "Hatari filename.c";
 #include "filename.h"
 #include "str.h"
 
+#if HAVE_LIBZ  /* Use a variable so we can disable it for libretro */
+bool has_gz_support = true;
+#else
+bool has_gz_support = false;
+#endif
 
 /**
  * Remove any '/'s from end of filenames, but keeps / intact
@@ -70,7 +75,7 @@ bool FileName_DoesExtensionMatchGz(const char *filename, const char *ext, bool a
 		return true;
 
 	/* Check with additional .gz extension: */
-	if (allow_gz)
+	if (has_gz_support && allow_gz)
 	{
 		return fnamelen >= extlen + 3
 		       && !memcmp(&filename[fnamelen - 3 - extlen], ext, extlen)
