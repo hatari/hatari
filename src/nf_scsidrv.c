@@ -1,16 +1,19 @@
 /*
  * Hatari - nf_scsidrv.c
  *
- * Copyright (C) 2015-2016, 2018, 2024 by Uwe Seimet
+ * Copyright (C) 2015-2016, 2018, 2024, 2026 by Uwe Seimet
  *
  * This file is distributed under the GNU General Public License, version 2
  * or at your option any later version. Read the file gpl.txt for details.
  *
  * nf_scsidrv.c - Implementation of the host system part of a SCSI Driver
  * (Linux only), based on the Linux SG driver version 3. The corresponding
- * TOS binary and its source code can be downloaded from
- * http://hddriver.seimet.de/en/downloads.html, where you can also find
- * information on the open SCSI Driver standard.
+ * TOS binary, which supports Hatari and ARAnYM, can be downloaded from
+ * https://www.hddriver.net/en/downloads.html.
+ * The source code is available on GitHub:
+ * https://github.com/uweseimet/atari_public/tree/main/NF_SCSI
+ * More information on the open SCSI Driver specification is available on
+ * https://www.hddriver.net/en/scsidriver.html.
  */
 const char NfScsiDrv_fileid[] = "Hatari nf_scsidrv.c";
 
@@ -35,7 +38,7 @@ const char NfScsiDrv_fileid[] = "Hatari nf_scsidrv.c";
 // The driver interface version, 1.02
 #define INTERFACE_VERSION 0x0102
 // Maximum is 20 characters
-// (newer TOS side SCSI driver versions will ignore the name)
+// (up to date TOS-side NF_SCSI versions ignore the name)
 #define BUS_NAME "Linux Generic SCSI"
 // The SG driver supports cAllCmds
 #define BUS_FEATURES 0x02
@@ -177,9 +180,13 @@ static int check_device_file(uint32_t id)
 	}
 }
 
-static int scsidrv_interface_version(uint32_t stack)
+// Must be called exactly once by the TOS stub initialization code
+static int scsidrv_interface_init(uint32_t stack)
 {
-	LOG_TRACE(TRACE_SCSIDRV, "scsidrv_interface_version: version=$%04x", INTERFACE_VERSION);
+	LOG_TRACE(TRACE_SCSIDRV, "scsidrv_interface_init: version=$%04x", INTERFACE_VERSION);
+
+	// Reset handles, required after a Hatari reboot or when booting MagiC
+	nf_scsidrv_reset();
 
 	return INTERFACE_VERSION;
 }
@@ -576,7 +583,7 @@ static const struct
 	int (*cb)(uint32_t stack);
 } operations[] =
 {
-	{ scsidrv_interface_version },
+	{ scsidrv_interface_init },
 	{ scsidrv_interface_features },
 	{ scsidrv_inquire_bus },
 	{ scsidrv_open },
