@@ -39,7 +39,7 @@ bool bScsiEmuOn;
 
 static SCSI_CTRLR ScsiBus;
 
-static uint8_t Ncr5380_IRQ_Line;		/* Connected to TT MFP GPIP7 */
+static uint8_t Ncr5380_IRQ_Line;			/* Connected to TT MFP GPIP7 */
 
 
 #define MAX_TOTAL_SCSI_DEVICES 8
@@ -53,8 +53,26 @@ static uint8_t Ncr5380_IRQ_Line;		/* Connected to TT MFP GPIP7 */
 #endif
 
 
-#define		NCR5380_IRQ_ON			0	/* O/low sets IRQ line */
-#define		NCR5380_IRQ_OFF			1	/* 1/high clears IRQ line */
+#define		NCR5380_IRQ_ON			1	/* 1/high sets IRQ line */
+#define		NCR5380_IRQ_OFF			0	/* 0/low clears IRQ line */
+
+
+
+/* TT SCSI DMA controller */
+
+#define		SCSI_DMA_CR_DIRECTION		0x01	/* 0=in from port  1=out to port */
+#define		SCSI_DMA_CR_ENABLE		0x02	/* 0=off 1=on */
+#define		SCSI_DMA_CR_BYTE_COUNT_0	0x40	/* read only, cleared by read */
+#define		SCSI_DMA_CR_BUS_ERROR		0x80	/* read only, cleared by read */
+
+#define		SCSI_DMA_IRQ_ON			0	/* O/low sets IRQ line */
+#define		SCSI_DMA_IRQ_OFF		1	/* 1/high clears IRQ line */
+
+static uint8_t SCSI_DMA_IRQ_Line;			/* Connected to TT MFP GPIP5 */
+
+
+
+
 
 
 // raw scsi
@@ -132,6 +150,11 @@ static uae_u8 ncr5380_bget(struct soft_scsi *scsi, int reg);
 void ncr5380_bput(struct soft_scsi *scsi, int reg, uae_u8 v);
 static void ncr5380_set_irq(struct soft_scsi *scsi);
 static void Ncr5380_Change_IRQ ( uint8_t bit );
+
+static void SCSI_DMA_Check_Transfer (struct soft_scsi *ncr);
+static void SCSI_DMA_Change_IRQ ( uint8_t bit );
+
+
 
 static int scsi_data_dir(struct scsi_data *sd)
 {
@@ -656,139 +679,6 @@ static void raw_scsi_set_ack(struct raw_scsi *rs, bool ack)
 	}
 }
 
-static void Ncr5380_UpdateDmaAddrAndLen(uint32_t nDmaAddr, uint32_t nDataLen)
-{
-	uint32_t nNewAddr = nDmaAddr + nDataLen;
-	uint32_t nNewLen;
-
-	if (Config_IsMachineFalcon())
-	{
-		FDC_WriteDMAAddress(nNewAddr);
-	}
-	else
-	{
-		IoMem[0xff8701] = nNewAddr >> 24;
-		IoMem[0xff8703] = nNewAddr >> 16;
-		IoMem[0xff8705] = nNewAddr >> 8;
-		IoMem[0xff8707] = nNewAddr;
-
-		nNewLen = (uint32_t)IoMem[0xff8709] << 24 | IoMem[0xff870b] << 16
-		          | IoMem[0xff870d] << 8 | IoMem[0xff870f];
-		assert(nDataLen <= nNewLen);
-		nNewLen -= nDataLen;
-		IoMem[0xff8709] = nNewLen >> 24;
-		IoMem[0xff870b] = nNewLen >> 16;
-		IoMem[0xff870d] = nNewLen >> 8;
-		IoMem[0xff870f] = nNewLen;
-	}
-}
-
-static void dma_check(struct soft_scsi *ncr)
-{
-	int i, nDataLen;
-	uint32_t nDmaAddr;
-
-	// fprintf(stderr, "dma_check: dma_direction=%i data_len=%i/%i phase=%i %i active=%i \n",
-	//         ncr->dma_direction, ScsiBus.offset, ScsiBus.data_len, ncr->rscsi.bus_phase, ncr->regs[3] & 7, ncr->dma_active);
-
-	/* Don't do anything if nothing to transfer */
-	if (ScsiBus.data_len - ScsiBus.offset == 0 || !ncr->dma_active || !ncr->dma_direction)
-		return;
-
-	if (Config_IsMachineFalcon())
-	{
-		/* Is DMA really active? */
-		if ((FDC_DMA_GetMode() & 0xc0) != 0x00)
-			return;
-		nDmaAddr = FDC_GetDMAAddress();
-		nDataLen = FDC_DMA_GetSectorCount() * 512;
-	}
-	else
-	{
-		if ((IoMem[0xff8715] & 2) == 0)
-			return;
-		nDmaAddr = (uint32_t)IoMem[0xff8701] << 24 | IoMem[0xff8703] << 16
-		           | IoMem[0xff8705] << 8 | IoMem[0xff8707];
-		nDataLen = (uint32_t)IoMem[0xff8709] << 24 | IoMem[0xff870b] << 16
-		           | IoMem[0xff870d] << 8 | IoMem[0xff870f];
-	}
-
-	if (nDataLen > ScsiBus.data_len - ScsiBus.offset)
-		nDataLen = ScsiBus.data_len - ScsiBus.offset;
-
-	if (ncr_soft_scsi.dma_direction < 0)
-	{
-		if (STMemory_CheckAreaType(nDmaAddr, nDataLen, ABFLAG_RAM | ABFLAG_ROM))
-		{
-			for (i = 0; i < nDataLen; i++)
-			{
-				uint8_t val = ncr5380_bget(ncr, 8);
-				STMemory_WriteByte(nDmaAddr + i, val);
-			}
-			ScsiBus.bDmaError = false;
-		}
-		else
-		{
-			ScsiBus.bDmaError = true;
-			ScsiBus.status = HD_STATUS_ERROR;
-		}
-
-		if (Config_IsMachineFalcon())
-		{
-			/* Note that the Falcon's DMA chip seems to report an
-			 * end address that is 16 bytes too high if the DATA IN
-			 * phase was interrupted by a different phase, but the
-			 * address is correct if there was no interruption. */
-			if (ScsiBus.offset < ScsiBus.data_len)
-				Ncr5380_UpdateDmaAddrAndLen(nDmaAddr, nDataLen + 16);
-			else
-				Ncr5380_UpdateDmaAddrAndLen(nDmaAddr, nDataLen);
-		}
-		else
-		{
-			int nRemainingBytes = IoMem[0xff8707] & 3;
-			Ncr5380_UpdateDmaAddrAndLen(nDmaAddr, nDataLen);
-			for (i = 0; i < nRemainingBytes; i++)
-			{
-				/* For more precise emulation, we should not
-				 * pre-write the bytes to the STRam ... */
-				const uint32_t addr = nDmaAddr + nDataLen - nRemainingBytes;
-				IoMem[0xff8710 + i] = STMemory_ReadByte(addr + i);
-			}
-		}
-	}
-	else if (ncr_soft_scsi.dma_direction > 0 && ScsiBus.dmawrite_to_fh)
-	{
-		/* write - if allowed */
-		if (STMemory_CheckAreaType(nDmaAddr, nDataLen, ABFLAG_RAM | ABFLAG_ROM))
-		{
-			for (i = 0; i < nDataLen; i++)
-			{
-				uint8_t val = STMemory_ReadByte(nDmaAddr + i);
-				ncr5380_bput(ncr, 8, val);
-			}
-		}
-		else
-		{
-			Log_Printf(LOG_WARN, "SCSI DMA write uses invalid RAM range 0x%x+%i\n",
-				   nDmaAddr, nDataLen);
-			ScsiBus.bDmaError = true;
-			ScsiBus.status = HD_STATUS_ERROR;
-		}
-		Ncr5380_UpdateDmaAddrAndLen(nDmaAddr, nDataLen);
-	}
-
-	if (Config_IsMachineFalcon())
-		FDC_SetDMAStatus(ScsiBus.bDmaError);	/* Set/Unset DMA error */
-
-	ncr5380_set_irq ( ncr );
-
-	if (ScsiBus.offset == ScsiBus.data_len)
-	{
-		ncr->dmac_active = 0;
-		ncr->dma_active = 0;
-	}
-}
 
 static void ncr5380_set_irq(struct soft_scsi *scsi)
 {
@@ -992,7 +882,7 @@ void ncr5380_bput(struct soft_scsi *scsi, int reg, uae_u8 v)
 		if (scsi->regs[2] & 2) {
 			scsi->dma_direction = 1;
 			scsi->dma_active = true;
-			dma_check(scsi);
+			SCSI_DMA_Check_Transfer(scsi);
 		}
 #if NCR5380_DEBUG
 		write_log(_T("DMA send PC=%08x\n"), M68K_GETPC);
@@ -1003,7 +893,7 @@ void ncr5380_bput(struct soft_scsi *scsi, int reg, uae_u8 v)
 			scsi->dma_direction = 1;
 			scsi->dma_active = true;
 			scsi->dma_started = true;
-			dma_check(scsi);
+			SCSI_DMA_Check_Transfer(scsi);
 		}
 #if NCR5380_DEBUG
 		write_log(_T("DMA target recv PC=%08x\n"), M68K_GETPC);
@@ -1014,7 +904,7 @@ void ncr5380_bput(struct soft_scsi *scsi, int reg, uae_u8 v)
 			scsi->dma_direction = -1;
 			scsi->dma_active = true;
 			scsi->dma_started = true;
-			dma_check(scsi);
+			SCSI_DMA_Check_Transfer(scsi);
 		}
 #if NCR5380_DEBUG
 		write_log(_T("DMA initiator recv PC=%08x\n"), M68K_GETPC);
@@ -1102,6 +992,7 @@ void Ncr5380_Reset(void)
 
 	ncr5380_reset(&ncr_soft_scsi);
 	bus_free(&ncr_soft_scsi.rscsi);
+	SCSI_DMA_Change_IRQ ( SCSI_DMA_IRQ_OFF );
 
 	for (i = 0; i < MAX_TOTAL_SCSI_DEVICES; i++) {
 		if (ScsiBus.devs[i].enabled) {
@@ -1141,7 +1032,7 @@ uint8_t Ncr5380_ReadByte(int addr)
 
 void Ncr5380_DmaTransfer_Falcon(void)
 {
-	dma_check(&ncr_soft_scsi);
+	SCSI_DMA_Check_Transfer(&ncr_soft_scsi);
 }
 
 
@@ -1175,14 +1066,6 @@ void Ncr5380_IoMemTT_ReadByte(void)
 }
 
 
-void Ncr5380_TT_DMA_Ctrl_WriteWord(void)
-{
-	if (IoMem[0xff8715] & 2)
-		dma_check(&ncr_soft_scsi);
-}
-
-
-
 /*-----------------------------------------------------------------------*/
 /**
  * Set or reset the NCR5380's IRQ line
@@ -1194,7 +1077,7 @@ void Ncr5380_TT_DMA_Ctrl_WriteWord(void)
  *     XDISKINT is then and-connected with IDE IRQ signal on MFP GPIP5
  *
  * On TT :
- *   IRQ signal is connected to TT MFP GPIP7
+ *   IRQ signal is connected to TT MFP GPIP7 as SCSIRQ
  */
 static void Ncr5380_Change_IRQ ( uint8_t bit )
 {
@@ -1233,6 +1116,217 @@ static void Ncr5380_Change_IRQ ( uint8_t bit )
 uint8_t	Ncr5380_Get_Line_IRQ_MFP ( void )
 {
 	return Ncr5380_IRQ_Line;
+}
+
+
+
+
+/*-----------------------------------------------------------------------*/
+/*
+ * DMA handling functions
+ *
+ * Those are not strictly part of the ncr5380 SCSI, but we keep them here anyway
+ * for better readability
+ *
+ * TODO : on TT, SCSI and SCC are using 2 identical DMA controller, we could
+ * add later a common DMA code that handles both SCSI and SCC
+ */
+
+
+static void SCSI_DMA_UpdateAddrAndLen(uint32_t nDmaAddr, uint32_t nDataLen)
+{
+	uint32_t nNewAddr = nDmaAddr + nDataLen;
+	uint32_t nNewLen;
+
+	if (Config_IsMachineFalcon())
+	{
+		FDC_WriteDMAAddress(nNewAddr);
+	}
+	else
+	{
+		IoMem[0xff8701] = nNewAddr >> 24;
+		IoMem[0xff8703] = nNewAddr >> 16;
+		IoMem[0xff8705] = nNewAddr >> 8;
+		IoMem[0xff8707] = nNewAddr;
+
+		nNewLen = (uint32_t)IoMem[0xff8709] << 24 | IoMem[0xff870b] << 16
+		          | IoMem[0xff870d] << 8 | IoMem[0xff870f];
+		assert(nDataLen <= nNewLen);
+		nNewLen -= nDataLen;
+		IoMem[0xff8709] = nNewLen >> 24;
+		IoMem[0xff870b] = nNewLen >> 16;
+		IoMem[0xff870d] = nNewLen >> 8;
+		IoMem[0xff870f] = nNewLen;
+	}
+}
+
+
+static void SCSI_DMA_Check_Transfer(struct soft_scsi *ncr)
+{
+	int i, nDataLen;
+	uint32_t nDmaAddr;
+
+	// fprintf(stderr, "SCSI_DMA_Check_Transfer: dma_direction=%i data_len=%i/%i phase=%i %i active=%i \n",
+	//         ncr->dma_direction, ScsiBus.offset, ScsiBus.data_len, ncr->rscsi.bus_phase, ncr->regs[3] & 7, ncr->dma_active);
+
+	/* Don't do anything if nothing to transfer */
+	if (ScsiBus.data_len - ScsiBus.offset == 0 || !ncr->dma_active || !ncr->dma_direction)
+		return;
+
+	if (Config_IsMachineFalcon())
+	{
+		/* Is DMA really active? */
+		if ((FDC_DMA_GetMode() & 0xc0) != 0x00)
+			return;
+		nDmaAddr = FDC_GetDMAAddress();
+		nDataLen = FDC_DMA_GetSectorCount() * 512;
+	}
+	else
+	{
+		if ((IoMem[0xff8715] & SCSI_DMA_CR_ENABLE) == 0)
+			return;
+		nDmaAddr = (uint32_t)IoMem[0xff8701] << 24 | IoMem[0xff8703] << 16
+		           | IoMem[0xff8705] << 8 | IoMem[0xff8707];
+		nDataLen = (uint32_t)IoMem[0xff8709] << 24 | IoMem[0xff870b] << 16
+		           | IoMem[0xff870d] << 8 | IoMem[0xff870f];
+	}
+
+	if (nDataLen > ScsiBus.data_len - ScsiBus.offset)
+		nDataLen = ScsiBus.data_len - ScsiBus.offset;
+
+	if (ncr_soft_scsi.dma_direction < 0)
+	{
+		if (STMemory_CheckAreaType(nDmaAddr, nDataLen, ABFLAG_RAM | ABFLAG_ROM))
+		{
+			for (i = 0; i < nDataLen; i++)
+			{
+				uint8_t val = ncr5380_bget(ncr, 8);
+				STMemory_WriteByte(nDmaAddr + i, val);
+			}
+			ScsiBus.bDmaError = false;
+		}
+		else
+		{
+			ScsiBus.bDmaError = true;
+			ScsiBus.status = HD_STATUS_ERROR;
+		}
+
+		if (Config_IsMachineFalcon())
+		{
+			/* Note that the Falcon's DMA chip seems to report an
+			 * end address that is 16 bytes too high if the DATA IN
+			 * phase was interrupted by a different phase, but the
+			 * address is correct if there was no interruption. */
+			if (ScsiBus.offset < ScsiBus.data_len)
+				SCSI_DMA_UpdateAddrAndLen(nDmaAddr, nDataLen + 16);
+			else
+				SCSI_DMA_UpdateAddrAndLen(nDmaAddr, nDataLen);
+		}
+		else
+		{
+			int nRemainingBytes = IoMem[0xff8707] & 3;
+			SCSI_DMA_UpdateAddrAndLen(nDmaAddr, nDataLen);
+			for (i = 0; i < nRemainingBytes; i++)
+			{
+				/* For more precise emulation, we should not
+				 * pre-write the bytes to the STRam ... */
+				const uint32_t addr = nDmaAddr + nDataLen - nRemainingBytes;
+				IoMem[0xff8710 + i] = STMemory_ReadByte(addr + i);
+			}
+		}
+	}
+	else if (ncr_soft_scsi.dma_direction > 0 && ScsiBus.dmawrite_to_fh)
+	{
+		/* write - if allowed */
+		if (STMemory_CheckAreaType(nDmaAddr, nDataLen, ABFLAG_RAM | ABFLAG_ROM))
+		{
+			for (i = 0; i < nDataLen; i++)
+			{
+				uint8_t val = STMemory_ReadByte(nDmaAddr + i);
+				ncr5380_bput(ncr, 8, val);
+			}
+		}
+		else
+		{
+			Log_Printf(LOG_WARN, "SCSI DMA write uses invalid RAM range 0x%x+%i\n",
+				   nDmaAddr, nDataLen);
+			ScsiBus.bDmaError = true;
+			ScsiBus.status = HD_STATUS_ERROR;
+		}
+		SCSI_DMA_UpdateAddrAndLen(nDmaAddr, nDataLen);
+	}
+
+	if (Config_IsMachineFalcon())
+		FDC_SetDMAStatus(ScsiBus.bDmaError);	/* Set/Unset DMA error */
+
+	ncr5380_set_irq ( ncr );
+
+	if (ScsiBus.offset == ScsiBus.data_len)
+	{
+		ncr->dmac_active = 0;
+		ncr->dma_active = 0;
+	}
+}
+
+
+
+
+void SCSI_DMA_Status_ReadWord(void)
+{
+	/* Reading the status reg will clear the bus error bit */
+//	IoMem[0xff8715] &= ~SCSI_DMA_CR_BUS_ERROR;
+}
+
+
+void SCSI_DMA_Ctrl_WriteWord(void)
+{
+	if (IoMem[0xff8715] & SCSI_DMA_CR_ENABLE)
+	{
+		ScsiBus.bDmaError = false;
+		SCSI_DMA_Check_Transfer(&ncr_soft_scsi);
+	}
+}
+
+
+/*-----------------------------------------------------------------------*/
+/**
+ * Set or reset the SCSI's DMA controller IRQ line
+ * IRQ line is active low (0/low irq set, 1/high irq cleared)
+ *
+ * This DMA controller is only available on TT machines
+ * The IRQ signal is connected to TT MFP GPIP5 as XSDMAIRQ
+ */
+static void SCSI_DMA_Change_IRQ ( uint8_t bit )
+{
+	uint8_t		Line_State;
+
+	LOG_TRACE ( TRACE_SCSIDRV, "ncr5380 dma set irq line val=%d (%s) VBL=%d HBL=%d\n" , bit , bit==SCSI_DMA_IRQ_ON ? "on" : "off" , nVBLs , nHBL );
+
+	if (!Config_IsMachineTT())
+		return;
+
+	if ( bit == SCSI_DMA_IRQ_ON )
+		Line_State = MFP_GPIP_STATE_HIGH;
+	else
+		Line_State = MFP_GPIP_STATE_LOW;
+
+	SCSI_DMA_IRQ_Line = Line_State;
+
+	/* IRQ is connected to TT MFP GPIP5. IRQ is active high */
+	MFP_GPIP_Set_Line_Input ( pMFP_TT , MFP_TT_GPIP_LINE_SCSI_DMAC , Line_State );
+}
+
+
+
+
+/*-----------------------------------------------------------------------*/
+/**
+ * Return the value of the SCSI's DMA controller IRQ line (as seen on TT MFP GPIP5)
+ * IRQ line is active low (0/low irq set, 1/high irq cleared)
+ */
+uint8_t	SCSI_DMA_Get_Line_IRQ_MFP ( void )
+{
+	return SCSI_DMA_IRQ_Line;
 }
 
 

@@ -118,7 +118,7 @@ const INTERCEPT_ACCESS_FUNC IoMemTable_TT[] =
 	{ 0xff870f, SIZE_BYTE, IoMem_ReadWithoutInterception, IoMem_WriteWithoutInterception }, /* SCSI DMA Byte Count (Lowest byte)       */
 	{ 0xff8710, SIZE_WORD, IoMem_ReadWithoutInterception, IoMem_WriteWithoutInterception }, /* SCSI Residue Data Register (High Word)  */
 	{ 0xff8712, SIZE_WORD, IoMem_ReadWithoutInterception, IoMem_WriteWithoutInterception }, /* SCSI Residue Data Register (Low Word)   */
-	{ 0xff8714, SIZE_WORD, IoMem_ReadWithoutInterception, Ncr5380_TT_DMA_Ctrl_WriteWord },  /* SCSI Control register                   */
+	{ 0xff8714, SIZE_WORD, SCSI_DMA_Status_ReadWord, SCSI_DMA_Ctrl_WriteWord },		/* SCSI Control register                   */
 	{ 0xff8716, 10, IoMem_VoidRead_00, IoMem_VoidWrite },                                   /* No bus error here */
 
 	{ 0xff8780, 16, Ncr5380_IoMemTT_ReadByte, Ncr5380_IoMemTT_WriteByte },                  /* TT SCSI controller */
