@@ -24,6 +24,7 @@ const char NCR5380_fileid[] = "Hatari ncr5380.c";
 #include "hatari-glue.h"
 #include "ioMem.h"
 #include "log.h"
+#include "m68000.h"
 #include "memorySnapShot.h"
 #include "mfp.h"
 #include "ncr5380.h"
@@ -62,13 +63,14 @@ static uint8_t Ncr5380_IRQ_Line;			/* Connected to TT MFP GPIP7 */
 
 #define		SCSI_DMA_CR_DIRECTION		0x01	/* 0=in from port  1=out to port */
 #define		SCSI_DMA_CR_ENABLE		0x02	/* 0=off 1=on */
-#define		SCSI_DMA_CR_BYTE_COUNT_0	0x40	/* read only, cleared by read */
+#define		SCSI_DMA_CR_BYTE_COUNT_0	0x40	/* read only */
 #define		SCSI_DMA_CR_BUS_ERROR		0x80	/* read only, cleared by read */
 
 #define		SCSI_DMA_IRQ_ON			0	/* O/low sets IRQ line */
 #define		SCSI_DMA_IRQ_OFF		1	/* 1/high clears IRQ line */
 
-static uint8_t SCSI_DMA_IRQ_Line;			/* Connected to TT MFP GPIP5 */
+static uint8_t	SCSI_DMA_Control_Status_Reg;		/* 0xff8715 */
+static uint8_t	SCSI_DMA_IRQ_Line;			/* Connected to TT MFP GPIP5 */
 
 
 
@@ -992,6 +994,9 @@ void Ncr5380_Reset(void)
 
 	ncr5380_reset(&ncr_soft_scsi);
 	bus_free(&ncr_soft_scsi.rscsi);
+
+	/* Disable DMA and DMA's IRQ */
+	SCSI_DMA_Control_Status_Reg = 0x00;
 	SCSI_DMA_Change_IRQ ( SCSI_DMA_IRQ_OFF );
 
 	for (i = 0; i < MAX_TOTAL_SCSI_DEVICES; i++) {
@@ -1128,9 +1133,59 @@ uint8_t	Ncr5380_Get_Line_IRQ_MFP ( void )
  * Those are not strictly part of the ncr5380 SCSI, but we keep them here anyway
  * for better readability
  *
- * TODO : on TT, SCSI and SCC are using 2 identical DMA controller, we could
- * add later a common DMA code that handles both SCSI and SCC
+ * TODO : on TT, SCSI and SCC are using 2 identical DMA controllers, we could
+ * add later a common code that handles both SCSI and SCC
  */
+
+
+
+/*
+ * Update the status register
+ *  - bit 7 (bus error) is kept as is (it's maintained using SCSCI_DMA_Bus_Error())
+ *  - bit 6 (byte count zero) is updated
+ *  - other bits are kept
+ */
+static void SCSI_DMA_Update_Status ( void )
+{
+	uint32_t	Len;
+
+	/* Bit 7 (bus error) is already correct */
+
+	/* Set bit 6 if transfer's bytes count reached 0 */
+	Len = (uint32_t)IoMem[0xff8709] << 24 | IoMem[0xff870b] << 16
+		          | IoMem[0xff870d] << 8 | IoMem[0xff870f];
+
+//fprintf ( stderr , "update status %02x len=%x\n" , SCSI_DMA_Control_Status_Reg , Len );
+	if ( Len == 0 )
+		SCSI_DMA_Control_Status_Reg |= SCSI_DMA_CR_BYTE_COUNT_0;
+	else
+		SCSI_DMA_Control_Status_Reg &= ~SCSI_DMA_CR_BYTE_COUNT_0;
+
+	/* Set IRQ if bit 6 and/or bit 7 are set */
+	if ( SCSI_DMA_Control_Status_Reg & ( SCSI_DMA_CR_BYTE_COUNT_0 | SCSI_DMA_CR_BUS_ERROR ) )
+		SCSI_DMA_Change_IRQ ( SCSI_DMA_IRQ_ON );
+	else
+		SCSI_DMA_Change_IRQ ( SCSI_DMA_IRQ_OFF );
+}
+
+
+
+/*
+ * Set or clear bit 7 of status register (bus error)
+ */
+static void SCSI_DMA_Bus_Error ( bool bus_error )
+{
+	if ( bus_error )
+	{
+		LOG_TRACE ( TRACE_SCSIDRV, "scsi_dma set bus error addr=%x VBL=%d HBL=%d pc=%x\n" ,
+			(uint32_t)IoMem[0xff8701] << 24 | IoMem[0xff8703] << 16 | IoMem[0xff8705] << 8 | IoMem[0xff8707] ,
+			nVBLs , nHBL , M68000_GetPC() );
+		SCSI_DMA_Control_Status_Reg |= SCSI_DMA_CR_BUS_ERROR;
+	}
+	else
+		SCSI_DMA_Control_Status_Reg &= ~SCSI_DMA_CR_BUS_ERROR;
+}
+
 
 
 static void SCSI_DMA_UpdateAddrAndLen(uint32_t nDmaAddr, uint32_t nDataLen)
@@ -1157,6 +1212,8 @@ static void SCSI_DMA_UpdateAddrAndLen(uint32_t nDmaAddr, uint32_t nDataLen)
 		IoMem[0xff870b] = nNewLen >> 16;
 		IoMem[0xff870d] = nNewLen >> 8;
 		IoMem[0xff870f] = nNewLen;
+
+		SCSI_DMA_Update_Status();
 	}
 }
 
@@ -1256,8 +1313,10 @@ static void SCSI_DMA_Check_Transfer(struct soft_scsi *ncr)
 		SCSI_DMA_UpdateAddrAndLen(nDmaAddr, nDataLen);
 	}
 
-	if (Config_IsMachineFalcon())
-		FDC_SetDMAStatus(ScsiBus.bDmaError);	/* Set/Unset DMA error */
+	if ( Config_IsMachineFalcon() )
+		FDC_SetDMAStatus ( ScsiBus.bDmaError );		/* Falcon : set/unset DMA error */
+	else
+		SCSI_DMA_Bus_Error ( ScsiBus.bDmaError );	/* TT : set/unset bus error */
 
 	ncr5380_set_irq ( ncr );
 
@@ -1271,21 +1330,50 @@ static void SCSI_DMA_Check_Transfer(struct soft_scsi *ncr)
 
 
 
+/*
+ * Read Status reg at 0xff8714 (only 0xff8715 contains useful bits)
+ */
 void SCSI_DMA_Status_ReadWord(void)
 {
 	/* Reading the status reg will clear the bus error bit */
-//	IoMem[0xff8715] &= ~SCSI_DMA_CR_BUS_ERROR;
+	SCSI_DMA_Bus_Error ( false );
+
+	/* Update bits 7 and 6 */
+	SCSI_DMA_Update_Status ();
+
+	IoMem[0xff8715] = SCSI_DMA_Control_Status_Reg;
+
+	LOG_TRACE ( TRACE_SCSIDRV, "scsi_dma read status=%02x VBL=%d HBL=%d pc=%x\n" ,
+		     IoMem[0xff8715] , nVBLs , nHBL , M68000_GetPC() );
 }
 
 
+
+/*
+ * Write Control reg at 0xff8714 (only 0xff8715 contains useful bits)
+ */
 void SCSI_DMA_Ctrl_WriteWord(void)
 {
-	if (IoMem[0xff8715] & SCSI_DMA_CR_ENABLE)
+	LOG_TRACE ( TRACE_SCSIDRV, "scsi_dma write ctrl=%02x addr=0x%x len=0x%x VBL=%d HBL=%d pc=%x\n" ,
+		IoMem[0xff8715] ,
+		(uint32_t)IoMem[0xff8701] << 24 | IoMem[0xff8703] << 16 | IoMem[0xff8705] << 8 | IoMem[0xff8707] ,
+		(uint32_t)IoMem[0xff8709] << 24 | IoMem[0xff870b] << 16 | IoMem[0xff870d] << 8 | IoMem[0xff870f] ,
+		nVBLs , nHBL , M68000_GetPC() );
+
+	/* Bits 6 and 7 will be ignored and replaced by SCSI_DMA_Update_Status() */
+	SCSI_DMA_Control_Status_Reg = IoMem[0xff8715];
+	SCSI_DMA_Update_Status ();
+
+	if ( SCSI_DMA_Control_Status_Reg & SCSI_DMA_CR_ENABLE )
 	{
-		ScsiBus.bDmaError = false;
+		/* Starting a new transfer will clear the bus error bit */
+		SCSI_DMA_Bus_Error ( false );
+		SCSI_DMA_Update_Status ();
+
 		SCSI_DMA_Check_Transfer(&ncr_soft_scsi);
 	}
 }
+
 
 
 /*-----------------------------------------------------------------------*/
@@ -1300,22 +1388,21 @@ static void SCSI_DMA_Change_IRQ ( uint8_t bit )
 {
 	uint8_t		Line_State;
 
-	LOG_TRACE ( TRACE_SCSIDRV, "ncr5380 dma set irq line val=%d (%s) VBL=%d HBL=%d\n" , bit , bit==SCSI_DMA_IRQ_ON ? "on" : "off" , nVBLs , nHBL );
+	LOG_TRACE ( TRACE_SCSIDRV, "scsi_dma set irq line val=%d (%s) VBL=%d HBL=%d\n" , bit , bit==SCSI_DMA_IRQ_ON ? "on" : "off" , nVBLs , nHBL );
 
 	if (!Config_IsMachineTT())
 		return;
 
 	if ( bit == SCSI_DMA_IRQ_ON )
-		Line_State = MFP_GPIP_STATE_HIGH;
-	else
 		Line_State = MFP_GPIP_STATE_LOW;
+	else
+		Line_State = MFP_GPIP_STATE_HIGH;
 
 	SCSI_DMA_IRQ_Line = Line_State;
 
 	/* IRQ is connected to TT MFP GPIP5. IRQ is active high */
 	MFP_GPIP_Set_Line_Input ( pMFP_TT , MFP_TT_GPIP_LINE_SCSI_DMAC , Line_State );
 }
-
 
 
 
@@ -1328,6 +1415,5 @@ uint8_t	SCSI_DMA_Get_Line_IRQ_MFP ( void )
 {
 	return SCSI_DMA_IRQ_Line;
 }
-
 
 
