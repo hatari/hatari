@@ -2700,8 +2700,12 @@ yet have the required write support.)
 
 <p>
 Hatari supports three ways of emulating Atari hard drives: The
-low-level ACSI, SCSI and IDE hard drive emulation and a GEMDOS based HD
-emulation. In most cases the GEMDOS HD emulation is best as it allows
+low-level ACSI, SCSI and IDE hard drive emulation based on disk
+images, Native Features based mapping of underlying (Linux) SCSI
+drives (NF SCSI), and a GEMDOS based HD emulation.
+</p>
+<p>
+In most cases the GEMDOS HD emulation is best as it allows
 exchanging files easily between the emulated and the host environment.
 </p>
 <p>
@@ -2847,7 +2851,7 @@ use a suitable Atari TOS version.
 </p>
 
 
-<h3 id="ACSI_hard_drive_emulation">ACSI hard drive emulation</h3>
+<h3>ACSI hard drive emulation</h3>
 <p>
 To use the ACSI hard drive emulation, you need a hard disk image file
 with a pre-installed HD driver in it. You can try to get an image of
@@ -2922,6 +2926,21 @@ hard drive emulation</a> section).
 Then you can boot from your hard disk image by simply specifying it
 with the <span class="commandline">--ide-master</span> parameter.
 </p>
+
+
+<h3>NF SCSI hard drive emulation</h3>
+
+<p>Besides the image based NCR5380 SCSI drive emulation, Hatari also
+implements a SCSI driver on top of the Linux SG 3 driver interface.
+Atari software running in Hatari can then access devices managed by
+the host Linux SG driver through the Native Features
+(<span class="commandline">--natfeats yes</span>) NF SCSI API,
+if user running Hatari has necessary permissions to access the host
+<span class="commandline">/dev/sg*</span> device files.</p>
+
+<p>For more information, see
+<a href="https://github.com/uweseimet/atari_public/tree/main/NF_SCSI">NF_SCSI</a>
+documentation.</p>
 
 
 <h2>Moving files to/from hard disk images</h2>
