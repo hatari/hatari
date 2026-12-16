@@ -71,7 +71,6 @@ static bool deferred_sense_data_valid[16];
 static struct udev *udev;
 static struct udev_monitor *mon;
 static int udev_mon_fd;
-static struct timeval tv;
 #endif
 
 static uint32_t read_stack_long(uint32_t *stack)
@@ -127,6 +126,10 @@ static bool check_mchg_udev(void)
 	FD_ZERO(&udevFds);
 	FD_SET(udev_mon_fd, &udevFds);
 
+	struct timeval tv;
+	tv.tv_sec = 0;
+	tv.tv_usec = 0;
+
 	ret = select(udev_mon_fd + 1, &udevFds, 0, 0, &tv);
 	if (ret > 0 && FD_ISSET(udev_mon_fd, &udevFds))
 	{
@@ -148,6 +151,8 @@ static bool check_mchg_udev(void)
 					changed = true;
 				}
 			}
+
+			udev_device_unref(dev);
 
 			// Process all pending events
 			dev = udev_monitor_receive_device(mon);
@@ -258,9 +263,6 @@ static int scsidrv_open(uint32_t stack)
 		udev_monitor_filter_add_match_subsystem_devtype(mon, "block", NULL);
 		udev_monitor_enable_receiving(mon);
 		udev_mon_fd = udev_monitor_get_fd(mon);
-
-		tv.tv_sec = 0;
-		tv.tv_usec = 0;
 	}
 #endif
 
