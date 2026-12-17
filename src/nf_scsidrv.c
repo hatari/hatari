@@ -46,6 +46,8 @@ const char NfScsiDrv_fileid[] = "Hatari nf_scsidrv.c";
 #define BUS_TRANSFER_LEN 65536
 // The maximum number of SCSI Driver handles, must be the same as in the stub
 #define SCSI_MAX_HANDLES 32
+// The maximum number of SCSI Driver devices
+#define SCSI_MAX_DEVICES 16
 
 // The number of sense data bytes
 #define SENSE_LENGTH 18
@@ -63,9 +65,9 @@ static HANDLE_META_DATA handle_meta_data[SCSI_MAX_HANDLES];
 // The current sense data
 static uint8_t sense_data[SENSE_LENGTH];
 
-// The deferred sense data for 16 devices
-static uint8_t deferred_sense_data[16][SENSE_LENGTH];
-static bool deferred_sense_data_valid[16];
+// The deferred sense data
+static uint8_t deferred_sense_data[SCSI_MAX_DEVICES][SENSE_LENGTH];
+static bool deferred_sense_data_valid[SCSI_MAX_DEVICES];
 
 #if HAVE_UDEV
 static struct udev *udev;
@@ -167,7 +169,7 @@ static bool check_mchg_udev(void)
 static int check_device_file(uint32_t id)
 {
 	char device_file[16];
-	sprintf(device_file, "/dev/sg%d", id);
+	sprintf(device_file, "/dev/sg%u", id);
 
 	if (!access(device_file, R_OK | W_OK))
 	{
@@ -203,7 +205,7 @@ static int scsidrv_interface_features(uint32_t stack)
 	uint32_t features = read_stack_long(&stack);
 	uint32_t transferLen = read_stack_long(&stack);
 
-	LOG_TRACE(TRACE_SCSIDRV, "scsidrv_interface_features: busName=%s, features=$%04x, transferLen=%d", BUS_NAME, BUS_FEATURES, BUS_TRANSFER_LEN);
+	LOG_TRACE(TRACE_SCSIDRV, "scsidrv_interface_features: busName=%s, features=$%04x, transferLen=%u", BUS_NAME, BUS_FEATURES, BUS_TRANSFER_LEN);
 
 	if ( !STMemory_CheckAreaType ( st_bus_name, 20, ABFLAG_RAM ) )
 	{
@@ -225,9 +227,13 @@ static int scsidrv_inquire_bus(uint32_t stack)
 	uint32_t id = read_stack_long(&stack);
 	char device_file[16];
 
-	LOG_TRACE(TRACE_SCSIDRV, "scsidrv_inquire_bus: id=%d", id);
+	LOG_TRACE(TRACE_SCSIDRV, "scsidrv_inquire_bus: id=%u", id);
 
-	sprintf(device_file, "/dev/sg%d", id);
+	if(id >= SCSI_MAX_DEVICES) {
+		return -1;
+	}
+
+	sprintf(device_file, "/dev/sg%u", id);
 
 	while (!access(device_file, F_OK))
 	{
@@ -236,7 +242,7 @@ static int scsidrv_inquire_bus(uint32_t stack)
 			return id;
 		}
 
-		sprintf(device_file, "/dev/sg%d", ++id);
+		sprintf(device_file, "/dev/sg%u", ++id);
 	}
 
 	return -1;
@@ -269,7 +275,7 @@ static int scsidrv_open(uint32_t stack)
 	handle = read_stack_long(&stack);
 	id = read_stack_long(&stack);
 
-	LOG_TRACE(TRACE_SCSIDRV, "scsidrv_open: handle=%d, id=%d", handle, id);
+	LOG_TRACE(TRACE_SCSIDRV, "scsidrv_open: handle=%u, id=%u", handle, id);
 
 	if (handle >= SCSI_MAX_HANDLES || handle_meta_data[handle].fd ||
 	    check_device_file(id))
@@ -277,7 +283,7 @@ static int scsidrv_open(uint32_t stack)
 		return GEMDOS_ENHNDL;
 	}
 
-	sprintf(device_file, "/dev/sg%d", id);
+	sprintf(device_file, "/dev/sg%u", id);
 
 	fd = open(device_file, O_RDWR | O_NONBLOCK);
 	if (fd < 0)
@@ -297,7 +303,7 @@ static int scsidrv_close(uint32_t stack)
 {
 	uint32_t handle = read_stack_long(&stack);
 
-	LOG_TRACE(TRACE_SCSIDRV, "scsidrv_close: handle=%d", handle);
+	LOG_TRACE(TRACE_SCSIDRV, "scsidrv_close: handle=%u", handle);
 
 	if (handle >= SCSI_MAX_HANDLES || !handle_meta_data[handle].fd)
 	{
@@ -330,8 +336,8 @@ static int scsidrv_inout(uint32_t stack)
 	{
 		LOG_TRACE_DIRECT_INIT();
 		LOG_TRACE_DIRECT(
-		    "scsidrv_inout: handle=%d, dir=%d, cmd_len=%d, buffer=%p,\n"
-		    "               transfer_len=%d, sense_buffer=%p, timeout=%d,\n"
+		    "scsidrv_inout: handle=%u, dir=%u, cmd_len=%u, buffer=%p,\n"
+		    "               transfer_len=%u, sense_buffer=%p, timeout=%u,\n"
 		    "               cmd=",
 		    handle, dir, cmd_len, buffer, transfer_len, sense_buffer,
 		    timeout);
@@ -368,14 +374,21 @@ static int scsidrv_inout(uint32_t stack)
 		// REQUEST SENSE has a special handling for non-existing LUNs
 		if (cmd[0] == REQUEST_SENSE)
 		{
-			memset(buffer, 0, SENSE_LENGTH);
+			unsigned char tmp[SENSE_LENGTH];
+			memset(tmp, 0, SENSE_LENGTH);
+
+			if(transfer_len > SENSE_LENGTH) {
+				transfer_len = SENSE_LENGTH;
+			}
 
 			// LOGICAL UNIT NOT SUPPORTED
-			buffer[0] = 0x70;
-			buffer[2] = ILLEGAL_REQUEST;
-			buffer[7] = 10;
-			buffer[12] = 0x25;
-			M68000_Flush_Data_Cache(st_buffer, SENSE_LENGTH);
+			tmp[0] = 0x70;
+			tmp[2] = ILLEGAL_REQUEST;
+			tmp[7] = 10;
+			tmp[12] = 0x25;
+
+			memcpy(buffer, tmp, transfer_len);
+			M68000_Flush_Data_Cache(st_buffer, transfer_len);
 
 			// When signalling an invalid LUN, for REQUEST SENSE the status must be GOOD
 			return 0;
@@ -465,7 +478,7 @@ static int scsidrv_inout(uint32_t stack)
 		               SG_IO, &io_hdr) < 0 ? -1 : io_hdr.status;
 		if (status == -1)
 		{
-			Log_Printf(LOG_ERROR, "\nscsidrv_inout: Can't transfer %d byte(s)\n", transfer_len);
+			Log_Printf(LOG_ERROR, "\nscsidrv_inout: Can't transfer %u byte(s)\n", transfer_len);
 		}
 		// Do not treat CONDITION MET as en error
 		else if (status == 4)
@@ -545,7 +558,7 @@ static int scsidrv_error(uint32_t stack)
 	uint32_t errnum = read_stack_long(&stack);
 	int errbit;
 
-	LOG_TRACE(TRACE_SCSIDRV, "scsidrv_error: handle=%d, rwflag=%d, errno=%d",
+	LOG_TRACE(TRACE_SCSIDRV, "scsidrv_error: handle=%u, rwflag=%u, errno=%u",
 	          handle, rwflag, errnum);
 
 	if (handle >= SCSI_MAX_HANDLES || !handle_meta_data[handle].fd)
@@ -575,7 +588,7 @@ static int scsidrv_check_dev(uint32_t stack)
 {
 	uint32_t id = read_stack_long(&stack);
 
-	LOG_TRACE(TRACE_SCSIDRV, "scsidrv_check_dev: id=%d", id);
+	LOG_TRACE(TRACE_SCSIDRV, "scsidrv_check_dev: id=%u", id);
 
 	return check_device_file(id);
 }
@@ -602,7 +615,7 @@ bool nf_scsidrv(uint32_t stack, uint32_t subid, uint32_t *retval)
 		*retval = -1;
 
 		LOG_TRACE(TRACE_SCSIDRV,
-		          "ERROR: Invalid SCSI Driver operation %d requested\n", subid);
+		          "ERROR: Invalid SCSI Driver operation %u requested\n", subid);
 	}
 	else
 	{
