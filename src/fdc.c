@@ -771,6 +771,10 @@ typedef struct {
  * have a common method to transfer data from ST/MSA disk images (with fixed
  * timing), as well as data from STX disk images (with possible timing variations)
  */
+
+/* Enough space to contain DD (x1), HD (x2) and ED (x4) tracks + safety margin */
+#define FDC_BUFFER_BYTE_TIMING_SIZE	( FDC_TRACK_BYTES_STANDARD*4+1000 )
+
 typedef struct {
 	int		Size;
 	int		PosRead;
@@ -778,7 +782,7 @@ typedef struct {
 	struct {
 		uint8_t		Byte;
 		uint16_t	Timing;
-	} Data [ FDC_TRACK_BYTES_STANDARD*4+1000 ];
+	} Data [ FDC_BUFFER_BYTE_TIMING_SIZE ];
 } FDC_BUFFER_STRUCT;
 
 
@@ -1465,9 +1469,18 @@ void	FDC_Buffer_Reset ( void )
 /*-----------------------------------------------------------------------*/
 /**
  * Add a byte to the FDC transfer buffer, using a specific timing
+ * NOTE : some invalid values in disk images (boot sector, number of sectors, tracks, ...)
+ * could cause some overflow when building the track buffer. We just ignore
+ * extra bytes, the image is unlikely to work anyway
  */
 void	FDC_Buffer_Add_Timing ( uint8_t Byte , uint16_t Timing )
 {
+	if ( FDC_BUFFER.Size >= FDC_BUFFER_BYTE_TIMING_SIZE )
+	{
+		Log_Printf(LOG_ERROR, "invalid track data, max size=%d exceeded\n" , FDC_BUFFER_BYTE_TIMING_SIZE );
+		return;
+	}
+
 	FDC_BUFFER.Data[ FDC_BUFFER.Size ].Byte = Byte;
 	FDC_BUFFER.Data[ FDC_BUFFER.Size ].Timing = Timing;
 	FDC_BUFFER.Size++;
