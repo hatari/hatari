@@ -1877,6 +1877,11 @@ static int FDC_GetTracksPerDisk ( int Drive )
 	if (EmulationDrives[ Drive ].bDiskInserted)
 	{
 		Floppy_FindDiskDetails ( EmulationDrives[ Drive ].pBuffer , EmulationDrives[ Drive ].nImageBytes , &SectorsPerTrack , &SidesPerDisk );
+
+		/* Invalid disk image ? */
+		if ( ( SectorsPerTrack == 0 ) || ( SidesPerDisk == 0 ) )
+			return 0;
+
 		return ( ( EmulationDrives[Drive].nImageBytes / NUMBYTESPERSECTOR ) / SectorsPerTrack ) / SidesPerDisk;
 	}
 	else
