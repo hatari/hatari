@@ -13,6 +13,7 @@ const char MSA_fileid[] = "Hatari msa.c";
 #include "filename.h"
 #include "floppy.h"
 #include "floppies/msa.h"
+#include "log.h"
 
 #include "sysdeps.h"
 #include "maccess.h"
@@ -134,7 +135,8 @@ uint8_t *MSA_UnCompress(uint8_t *pMSAFile, long *pImageSize, long nBytesLeft)
 	/* Is it really an '.msa' file? Check header */
 	if (pMSAHeader->ID != 0x0E0F || pMSAHeader->EndingTrack > 86
 	    || pMSAHeader->StartingTrack > pMSAHeader->EndingTrack
-	    || pMSAHeader->SectorsPerTrack > 56|| pMSAHeader->Sides > 1
+	    || pMSAHeader->SectorsPerTrack == 0 || pMSAHeader->SectorsPerTrack > 56
+	    || pMSAHeader->Sides > 1
 	    || nBytesLeft <= (long)sizeof(MSAHEADERSTRUCT))
 	{
 		fprintf(stderr, "MSA image has a bad header!\n");
@@ -337,6 +339,12 @@ bool MSA_WriteDisk(int Drive, const char *pszFileName, uint8_t *pBuffer, int Ima
 	pMSAHeader = (MSAHEADERSTRUCT *)pMSAImageBuffer;
 	pMSAHeader->ID = be_swap16(0x0E0F);
 	Floppy_FindDiskDetails(pBuffer,ImageSize, &nSectorsPerTrack, &nSides);
+	if ( ( nSectorsPerTrack == 0 ) || ( nSides > 1 ) )
+	{
+		Log_Printf(LOG_ERROR, "MSA_WriteDisk sectors per track or number of sides\n" );
+		return false;
+	}
+
 	pMSAHeader->SectorsPerTrack = be_swap16(nSectorsPerTrack);
 	pMSAHeader->Sides = be_swap16(nSides - 1);
 	pMSAHeader->StartingTrack = be_swap16(0);
