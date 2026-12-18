@@ -87,7 +87,9 @@ static uint32_t read_stack_long(uint32_t *stack)
 static void *read_stack_pointer(uint32_t *stack)
 {
 	uint32_t ptr = read_stack_long(stack);
-	return ptr ? STMemory_STAddrToPointer(ptr) : 0;
+	if (ptr && STMemory_CheckAreaType (ptr, SIZE_LONG, ABFLAG_RAM))
+		return STMemory_STAddrToPointer(ptr);
+	return 0;
 }
 
 static void write_long(uint32_t addr, uint32_t value)
@@ -166,6 +168,7 @@ static bool check_mchg_udev(void)
 }
 
 // Checks whether a device exists by checking for the device file name
+// Assumes ID is within valid range
 static int check_device_file(uint32_t id)
 {
 	char device_file[16];
@@ -322,6 +325,7 @@ static int scsidrv_inout(uint32_t stack)
 {
 	uint32_t handle = read_stack_long(&stack);
 	uint32_t dir = read_stack_long(&stack);
+	uint32_t st_cmd = STMemory_ReadLong(stack);
 	unsigned char *cmd = read_stack_pointer(&stack);
 	uint32_t cmd_len = read_stack_long(&stack);
 	uint32_t st_buffer = STMemory_ReadLong(stack);
@@ -331,6 +335,15 @@ static int scsidrv_inout(uint32_t stack)
 	unsigned char *sense_buffer = read_stack_pointer(&stack);
 	uint32_t timeout = read_stack_long(&stack);
 	int status;
+
+	// Writing is allowed with a RAM or ROM address,
+	// reading requires a RAM address
+	int memarea = dir ? ABFLAG_RAM | ABFLAG_ROM : ABFLAG_RAM;
+	if (!STMemory_CheckAreaType (st_cmd, cmd_len, memarea))
+	{
+		Log_Printf(LOG_WARN, "scsidrv_inout: Invalid cmd mem range 0x%x+%i\n", st_cmd, cmd_len);
+		return -1;
+	}
 
 	if (LOG_TRACE_LEVEL(TRACE_SCSIDRV))
 	{
@@ -350,11 +363,9 @@ static int scsidrv_inout(uint32_t stack)
 		LOG_TRACE_DIRECT_FLUSH();
 	}
 
-	// Writing is allowed with a RAM or ROM address,
-	// reading requires a RAM address
-	if ( !STMemory_CheckAreaType ( st_buffer, transfer_len, dir ? ABFLAG_RAM | ABFLAG_ROM : ABFLAG_RAM ) )
+	if (!STMemory_CheckAreaType (st_buffer, transfer_len, memarea))
 	{
-		Log_Printf(LOG_WARN, "scsidrv_inout: Invalid RAM range 0x%x+%i\n", st_buffer, transfer_len);
+		Log_Printf(LOG_WARN, "scsidrv_inout: Invalid buffer mem range 0x%x+%i\n", st_buffer, transfer_len);
 		return -1;
 	}
 
@@ -365,6 +376,11 @@ static int scsidrv_inout(uint32_t stack)
 
 	if (sense_buffer)
 	{
+		if (!STMemory_CheckAreaType (st_sense_buffer, SENSE_LENGTH, memarea))
+		{
+			Log_Printf(LOG_WARN, "scsidrv_inout: Invalid sense_buffer mem range 0x%x+%i\n", st_sense_buffer, SENSE_LENGTH);
+			return -1;
+		}
 		memset(sense_buffer, 0, SENSE_LENGTH);
 	}
 
@@ -372,8 +388,9 @@ static int scsidrv_inout(uint32_t stack)
         if ((cmd[1] & 0b11100000) && cmd[0] != INQUIRY)
         {
 		// REQUEST SENSE has a special handling for non-existing LUNs
-		if (cmd[0] == REQUEST_SENSE)
+		if (cmd[0] == REQUEST_SENSE && buffer)
 		{
+			// bounce buffer needed when transfer_len < SENSE_LENGTH
 			unsigned char tmp[SENSE_LENGTH];
 			memset(tmp, 0, SENSE_LENGTH);
 
@@ -411,7 +428,7 @@ static int scsidrv_inout(uint32_t stack)
 	const int id = handle_meta_data[handle].id_lo;
 
 	// Return deferred sense data, if any
-	if (cmd[0] == REQUEST_SENSE && deferred_sense_data_valid[id])
+	if (cmd[0] == REQUEST_SENSE && deferred_sense_data_valid[id] && buffer)
 	{
 		memcpy(buffer, deferred_sense_data[id], SENSE_LENGTH);
 		deferred_sense_data_valid[id] = false;
@@ -590,6 +607,9 @@ static int scsidrv_check_dev(uint32_t stack)
 
 	LOG_TRACE(TRACE_SCSIDRV, "scsidrv_check_dev: id=%u", id);
 
+	if(id >= SCSI_MAX_DEVICES) {
+		return -1;
+	}
 	return check_device_file(id);
 }
 
