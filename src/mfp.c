@@ -2275,6 +2275,8 @@ static void	MFP_GPIP_Update_TT ( MFP_STRUCT *pMFP )
 	}
 
 	/* Bits 0 and 1 : connected to external I/O pins, not emulated */
+	/* As seen on real TT, we default to 1 for these 2 bits */
+	gpip_new |= 0x03;				/* set bit 0 and 1 */
 
 	/* Store new value */
 	pMFP->GPIP = gpip_new;
