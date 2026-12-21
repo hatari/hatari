@@ -8,6 +8,7 @@
  * Adaptions to Hatari:
  *
  *  Copyright 2018 Thomas Huth
+ *  2026, Nicolas Pomarède : improved SCSI DMA emulation
  *
  * This file is distributed under the GNU General Public License, version 2
  * or at your option any later version. Read the file gpl.txt for details.
@@ -69,9 +70,13 @@ static uint8_t Ncr5380_IRQ_Line;			/* Connected to TT MFP GPIP7 */
 #define		SCSI_DMA_IRQ_ON			0	/* O/low sets IRQ line */
 #define		SCSI_DMA_IRQ_OFF		1	/* 1/high clears IRQ line */
 
-static uint8_t	SCSI_DMA_Control_Status_Reg;		/* 0xff8715 */
-static uint8_t	SCSI_DMA_IRQ_Line;			/* Connected to TT MFP GPIP5 */
+struct scsi_dma_s {
+	uint32_t	ByteCount;
+	uint8_t		Control_Status_Reg;	/* 0xff8715 */
+	uint8_t		IRQ_Line;		/* Connected to TT MFP GPIP5 */
+};
 
+static struct scsi_dma_s SCSI_DMA;
 
 
 
@@ -153,8 +158,14 @@ void ncr5380_bput(struct soft_scsi *scsi, int reg, uae_u8 v);
 static void ncr5380_set_irq(struct soft_scsi *scsi);
 static void Ncr5380_Change_IRQ ( uint8_t bit );
 
-static void SCSI_DMA_Check_Transfer (struct soft_scsi *ncr);
-static void SCSI_DMA_Change_IRQ ( uint8_t bit );
+static void	SCSI_DMA_Update_IRQ ( void );
+static void	SCSI_DMA_Bus_Error ( bool bus_error );
+static void	SCSI_DMA_Update_ByteCount ( uint32_t NewCount );
+static uint32_t	SCSI_DMA_Get_Addr ( void );
+static uint32_t	SCSI_DMA_Get_ByteCount ( void );
+static void	SCSI_DMA_UpdateAddrAndLen ( uint32_t nDmaAddr, uint32_t nDataLen );
+static void	SCSI_DMA_Check_Transfer (struct soft_scsi *ncr);
+static void	SCSI_DMA_Change_IRQ ( uint8_t bit );
 
 
 
@@ -996,7 +1007,8 @@ void Ncr5380_Reset(void)
 	bus_free(&ncr_soft_scsi.rscsi);
 
 	/* Disable DMA and DMA's IRQ */
-	SCSI_DMA_Control_Status_Reg = 0x00;
+	SCSI_DMA.Control_Status_Reg = 0x00;
+	SCSI_DMA.ByteCount = 0;
 	SCSI_DMA_Change_IRQ ( SCSI_DMA_IRQ_OFF );
 
 	for (i = 0; i < MAX_TOTAL_SCSI_DEVICES; i++) {
@@ -1133,36 +1145,42 @@ uint8_t	Ncr5380_Get_Line_IRQ_MFP ( void )
  * Those are not strictly part of the ncr5380 SCSI, but we keep them here anyway
  * for better readability
  *
+ * The DMA controller is described in the Atari TT030 Hardware Reference Manual from June 1190
+ * Additional tests were made with a custom program on a real TT to better understand
+ * the behaviour of the registers
+ *
+ * Description of the observed results : 
+ *
+ * - only bits 0-5 of the control register can be written, bits 6 and 7 will keep their values
+ * - bits 6 and 7 are only updated when dma is enabled (bit 1=1). When dma is disabled bits 6 and 7
+ *   keep their current values
+ * - bits 6 and 7 will be cleared/reset after reading the status register
+ * - when bits 6 and/or 7 are set to 1, irq signal will be set to 0/low (active low). irq signal
+ *   is updated whether dma is enabled or not, so a read of the status register will clear irq
+ * - when dma is enabled, bit 7 will be set to 1 if the dma accesses a bus error region
+ *   bit 7 will remain set until status reg is read
+ * - when dma is enabled, bit 6 will be set to 1 when the byte count goes from a non-0 value
+ *   to a 0 value, that is when all 4 regs at FF8709/0B/0D/0E are 0x00 at the same time.
+ *   This can happen when controller decrement byte count during the transfer or when directly
+ *   writing a new byte count value of 0 at FF8709/0B/0D/0E with the cpu.
+ *   bit 6 will remain set until status reg is read.
+ *
+ * As bit 6 can be set when byte count is set to 0, setting a new byte count value should
+ * always be done when dma is disabled, else a "false" report can be set in bit 6
+ * (for example if current byte count is 0x2000 and a new value of 0x0060 is written, then bit 6
+ * will be set, although final byte count is non-0)
+ *
  * TODO : on TT, SCSI and SCC are using 2 identical DMA controllers, we could
  * add later a common code that handles both SCSI and SCC
  */
 
 
-
 /*
- * Update the status register
- *  - bit 7 (bus error) is kept as is (it's maintained using SCSCI_DMA_Bus_Error())
- *  - bit 6 (byte count zero) is updated
- *  - other bits are kept
+ * Set IRQ if bit 6 and/or bit 7 are set ; else clear IRQ
  */
-static void SCSI_DMA_Update_Status ( void )
+static void	SCSI_DMA_Update_IRQ ( void )
 {
-	uint32_t	Len;
-
-	/* Bit 7 (bus error) is already correct */
-
-	/* Set bit 6 if transfer's bytes count reached 0 */
-	Len = (uint32_t)IoMem[0xff8709] << 24 | IoMem[0xff870b] << 16
-		          | IoMem[0xff870d] << 8 | IoMem[0xff870f];
-
-//fprintf ( stderr , "update status %02x len=%x\n" , SCSI_DMA_Control_Status_Reg , Len );
-	if ( Len == 0 )
-		SCSI_DMA_Control_Status_Reg |= SCSI_DMA_CR_BYTE_COUNT_0;
-	else
-		SCSI_DMA_Control_Status_Reg &= ~SCSI_DMA_CR_BYTE_COUNT_0;
-
-	/* Set IRQ if bit 6 and/or bit 7 are set */
-	if ( SCSI_DMA_Control_Status_Reg & ( SCSI_DMA_CR_BYTE_COUNT_0 | SCSI_DMA_CR_BUS_ERROR ) )
+	if ( SCSI_DMA.Control_Status_Reg & ( SCSI_DMA_CR_BYTE_COUNT_0 | SCSI_DMA_CR_BUS_ERROR ) )
 		SCSI_DMA_Change_IRQ ( SCSI_DMA_IRQ_ON );
 	else
 		SCSI_DMA_Change_IRQ ( SCSI_DMA_IRQ_OFF );
@@ -1171,24 +1189,76 @@ static void SCSI_DMA_Update_Status ( void )
 
 
 /*
- * Set or clear bit 7 of status register (bus error)
+ * Update the status register for bits 6 and 7
+ * As tested on real TT HW, bits 6 and 7 are only updated if DMA is enabled (bit 1=1).
+ * If not, bits 6 and 7 will keep their values
  */
-static void SCSI_DMA_Bus_Error ( bool bus_error )
+
+/*
+ * Set bit 7 of status register (bus error)
+ * - when DMA is enabled, bit 7 is set to 1 in case of bus error, else bit is not changed
+ * - when DMA is disabled, bit 7 is not modified
+ */
+static void	SCSI_DMA_Bus_Error ( bool bus_error )
 {
-	if ( bus_error )
+	if ( SCSI_DMA.Control_Status_Reg & SCSI_DMA_CR_ENABLE )
 	{
-		LOG_TRACE ( TRACE_SCSIDRV, "scsi_dma set bus error addr=%x VBL=%d HBL=%d pc=%x\n" ,
-			(uint32_t)IoMem[0xff8701] << 24 | IoMem[0xff8703] << 16 | IoMem[0xff8705] << 8 | IoMem[0xff8707] ,
-			nVBLs , nHBL , M68000_GetPC() );
-		SCSI_DMA_Control_Status_Reg |= SCSI_DMA_CR_BUS_ERROR;
+		if ( bus_error )
+		{
+			LOG_TRACE ( TRACE_SCSIDRV, "scsi_dma set bus error addr=%x VBL=%d HBL=%d pc=%x\n" ,
+				SCSI_DMA_Get_Addr() ,
+				nVBLs , nHBL , M68000_GetPC() );
+			SCSI_DMA.Control_Status_Reg |= SCSI_DMA_CR_BUS_ERROR;
+		}
 	}
-	else
-		SCSI_DMA_Control_Status_Reg &= ~SCSI_DMA_CR_BUS_ERROR;
+
+	SCSI_DMA_Update_IRQ();
 }
 
 
 
-static void SCSI_DMA_UpdateAddrAndLen(uint32_t nDmaAddr, uint32_t nDataLen)
+/*
+ * Set bit 6 of status register (byte count zero)
+ * - when DMA is enabled, bit 6 is set to 1 when byte count changes from non-0 to 0, else bit is not changed
+ * - when DMA is disabled, bit 6 is not modified
+ * NOTE : bit 6 can only be set, it should not be cleared if new value is non-0,
+ * only a read of status reg will clear bit 6
+ */
+static void	SCSI_DMA_Update_ByteCount ( uint32_t NewCount )
+{
+	if ( SCSI_DMA.Control_Status_Reg & SCSI_DMA_CR_ENABLE )
+	{
+		if ( ( SCSI_DMA.ByteCount != 0 ) && ( NewCount == 0 ) )
+			SCSI_DMA.Control_Status_Reg |= SCSI_DMA_CR_BYTE_COUNT_0;
+	}
+
+	SCSI_DMA.ByteCount = NewCount;
+	SCSI_DMA_Update_IRQ();
+}
+
+
+
+/*
+ * Return 32 bits DMA address from FF8701/03/05/07
+ */
+static uint32_t	SCSI_DMA_Get_Addr ( void )
+{
+	return (uint32_t)IoMem[0xff8701] << 24 | IoMem[0xff8703] << 16 | IoMem[0xff8705] << 8 | IoMem[0xff8707];
+}
+
+
+
+/*
+ * Return 32 bits DMA byte count from FF8709/0B/0D/0E
+ */
+static uint32_t	SCSI_DMA_Get_ByteCount ( void )
+{
+	return (uint32_t)IoMem[0xff8709] << 24 | IoMem[0xff870b] << 16 | IoMem[0xff870d] << 8 | IoMem[0xff870f];
+}
+
+
+
+static void	SCSI_DMA_UpdateAddrAndLen ( uint32_t nDmaAddr, uint32_t nDataLen )
 {
 	uint32_t nNewAddr = nDmaAddr + nDataLen;
 	uint32_t nNewLen;
@@ -1204,8 +1274,7 @@ static void SCSI_DMA_UpdateAddrAndLen(uint32_t nDmaAddr, uint32_t nDataLen)
 		IoMem[0xff8705] = nNewAddr >> 8;
 		IoMem[0xff8707] = nNewAddr;
 
-		nNewLen = (uint32_t)IoMem[0xff8709] << 24 | IoMem[0xff870b] << 16
-		          | IoMem[0xff870d] << 8 | IoMem[0xff870f];
+		nNewLen = SCSI_DMA_Get_ByteCount();
 		assert(nDataLen <= nNewLen);
 		nNewLen -= nDataLen;
 		IoMem[0xff8709] = nNewLen >> 24;
@@ -1213,15 +1282,16 @@ static void SCSI_DMA_UpdateAddrAndLen(uint32_t nDmaAddr, uint32_t nDataLen)
 		IoMem[0xff870d] = nNewLen >> 8;
 		IoMem[0xff870f] = nNewLen;
 
-		SCSI_DMA_Update_Status();
+		SCSI_DMA_Update_ByteCount ( nNewLen );
 	}
 }
 
 
-static void SCSI_DMA_Check_Transfer(struct soft_scsi *ncr)
+
+static void	SCSI_DMA_Check_Transfer(struct soft_scsi *ncr)
 {
-	int i, nDataLen;
-	uint32_t nDmaAddr;
+	uint32_t i;
+	uint32_t nDmaAddr , nDataLen;
 
 	// fprintf(stderr, "SCSI_DMA_Check_Transfer: dma_direction=%i data_len=%i/%i phase=%i %i active=%i \n",
 	//         ncr->dma_direction, ScsiBus.offset, ScsiBus.data_len, ncr->rscsi.bus_phase, ncr->regs[3] & 7, ncr->dma_active);
@@ -1240,15 +1310,13 @@ static void SCSI_DMA_Check_Transfer(struct soft_scsi *ncr)
 	}
 	else
 	{
-		if ((IoMem[0xff8715] & SCSI_DMA_CR_ENABLE) == 0)
+		if ( ( SCSI_DMA.Control_Status_Reg & SCSI_DMA_CR_ENABLE ) == 0 )
 			return;
-		nDmaAddr = (uint32_t)IoMem[0xff8701] << 24 | IoMem[0xff8703] << 16
-		           | IoMem[0xff8705] << 8 | IoMem[0xff8707];
-		nDataLen = (uint32_t)IoMem[0xff8709] << 24 | IoMem[0xff870b] << 16
-		           | IoMem[0xff870d] << 8 | IoMem[0xff870f];
+		nDmaAddr = SCSI_DMA_Get_Addr();
+		nDataLen = SCSI_DMA_Get_ByteCount();
 	}
 
-	if (nDataLen > ScsiBus.data_len - ScsiBus.offset)
+	if (nDataLen > (uint32_t)(ScsiBus.data_len - ScsiBus.offset))	// TODO : use uint32_t in data_len and offset
 		nDataLen = ScsiBus.data_len - ScsiBus.offset;
 
 	if (ncr_soft_scsi.dma_direction < 0)
@@ -1279,9 +1347,9 @@ static void SCSI_DMA_Check_Transfer(struct soft_scsi *ncr)
 			else
 				SCSI_DMA_UpdateAddrAndLen(nDmaAddr, nDataLen);
 		}
-		else
+		else						/* TT */
 		{
-			int nRemainingBytes = IoMem[0xff8707] & 3;
+			uint32_t nRemainingBytes = IoMem[0xff8707] & 3;
 			SCSI_DMA_UpdateAddrAndLen(nDmaAddr, nDataLen);
 			for (i = 0; i < nRemainingBytes; i++)
 			{
@@ -1316,7 +1384,7 @@ static void SCSI_DMA_Check_Transfer(struct soft_scsi *ncr)
 	if ( Config_IsMachineFalcon() )
 		FDC_SetDMAStatus ( ScsiBus.bDmaError );		/* Falcon : set/unset DMA error */
 	else
-		SCSI_DMA_Bus_Error ( ScsiBus.bDmaError );	/* TT : set/unset bus error */
+		SCSI_DMA_Bus_Error ( ScsiBus.bDmaError );	/* TT : set bus error if needed */
 
 	ncr5380_set_irq ( ncr );
 
@@ -1329,19 +1397,37 @@ static void SCSI_DMA_Check_Transfer(struct soft_scsi *ncr)
 
 
 
+void	SCSI_DMA_ByteCount_WriteByte(void)
+{
+	uint32_t NewCount;
+
+	NewCount = SCSI_DMA_Get_ByteCount();
+
+	LOG_TRACE ( TRACE_SCSIDRV, "scsi_dma write byte count %x=0x%02x new_count=0x%x old_count=0x%x VBL=%d HBL=%d pc=%x\n" ,
+		IoAccessCurrentAddress , IoMem[ IoAccessCurrentAddress ] , NewCount , SCSI_DMA.ByteCount ,
+		nVBLs , nHBL , M68000_GetPC() );
+
+	SCSI_DMA_Update_ByteCount ( NewCount );
+}
+
+
 
 /*
  * Read Status reg at 0xff8714 (only 0xff8715 contains useful bits)
+ *  - according to Atari TT HW manual, reading status reg will clear bit 7 (bus error)
+ *  - as verified on real TT, it will also clear bit 6 (byte count zero)
+ * We first copy status reg to 0xff8715 (so a program polling 0xff8715 can see if bits 6 or 7
+ * are set), then we clear bits 6 and 7, which will clear the IRQ in case it was set before
  */
-void SCSI_DMA_Status_ReadWord(void)
+void	SCSI_DMA_Status_ReadWord(void)
 {
-	/* Reading the status reg will clear the bus error bit */
+	/* First, copy status reg to 0xff8715 */
+	IoMem[0xff8715] = SCSI_DMA.Control_Status_Reg;
+
+	/* Once status has been transfered to 0xff8715, we can clear bits 6 and 7 and clear IRQ */
 	SCSI_DMA_Bus_Error ( false );
-
-	/* Update bits 7 and 6 */
-	SCSI_DMA_Update_Status ();
-
-	IoMem[0xff8715] = SCSI_DMA_Control_Status_Reg;
+	SCSI_DMA.Control_Status_Reg &= ~SCSI_DMA_CR_BYTE_COUNT_0;
+	SCSI_DMA_Update_IRQ();
 
 	LOG_TRACE ( TRACE_SCSIDRV, "scsi_dma read status=%02x VBL=%d HBL=%d pc=%x\n" ,
 		     IoMem[0xff8715] , nVBLs , nHBL , M68000_GetPC() );
@@ -1352,23 +1438,20 @@ void SCSI_DMA_Status_ReadWord(void)
 /*
  * Write Control reg at 0xff8714 (only 0xff8715 contains useful bits)
  */
-void SCSI_DMA_Ctrl_WriteWord(void)
+void	SCSI_DMA_Ctrl_WriteWord(void)
 {
 	LOG_TRACE ( TRACE_SCSIDRV, "scsi_dma write ctrl=%02x addr=0x%x len=0x%x VBL=%d HBL=%d pc=%x\n" ,
-		IoMem[0xff8715] ,
-		(uint32_t)IoMem[0xff8701] << 24 | IoMem[0xff8703] << 16 | IoMem[0xff8705] << 8 | IoMem[0xff8707] ,
-		(uint32_t)IoMem[0xff8709] << 24 | IoMem[0xff870b] << 16 | IoMem[0xff870d] << 8 | IoMem[0xff870f] ,
+		IoMem[0xff8715] , SCSI_DMA_Get_Addr(), SCSI_DMA_Get_ByteCount() ,
 		nVBLs , nHBL , M68000_GetPC() );
 
-	/* Bits 6 and 7 will be ignored and replaced by SCSI_DMA_Update_Status() */
-	SCSI_DMA_Control_Status_Reg = IoMem[0xff8715];
-	SCSI_DMA_Update_Status ();
+	/* Bits 6 and 7 are kept, they can't be changed by a write */
+	SCSI_DMA.Control_Status_Reg &= SCSI_DMA_CR_BYTE_COUNT_0 | SCSI_DMA_CR_BUS_ERROR,
+	SCSI_DMA.Control_Status_Reg |= ( IoMem[0xff8715] & ~( SCSI_DMA_CR_BYTE_COUNT_0 | SCSI_DMA_CR_BUS_ERROR ) );
 
-	if ( SCSI_DMA_Control_Status_Reg & SCSI_DMA_CR_ENABLE )
+	if ( SCSI_DMA.Control_Status_Reg & SCSI_DMA_CR_ENABLE )
 	{
 		/* Starting a new transfer will clear the bus error bit */
 		SCSI_DMA_Bus_Error ( false );
-		SCSI_DMA_Update_Status ();
 
 		SCSI_DMA_Check_Transfer(&ncr_soft_scsi);
 	}
@@ -1384,7 +1467,7 @@ void SCSI_DMA_Ctrl_WriteWord(void)
  * This DMA controller is only available on TT machines
  * The IRQ signal is connected to TT MFP GPIP5 as XSDMAIRQ
  */
-static void SCSI_DMA_Change_IRQ ( uint8_t bit )
+static void	SCSI_DMA_Change_IRQ ( uint8_t bit )
 {
 	uint8_t		Line_State;
 
@@ -1398,7 +1481,7 @@ static void SCSI_DMA_Change_IRQ ( uint8_t bit )
 	else
 		Line_State = MFP_GPIP_STATE_HIGH;
 
-	SCSI_DMA_IRQ_Line = Line_State;
+	SCSI_DMA.IRQ_Line = Line_State;
 
 	/* IRQ is connected to TT MFP GPIP5. IRQ is active high */
 	MFP_GPIP_Set_Line_Input ( pMFP_TT , MFP_TT_GPIP_LINE_SCSI_DMAC , Line_State );
@@ -1413,7 +1496,7 @@ static void SCSI_DMA_Change_IRQ ( uint8_t bit )
  */
 uint8_t	SCSI_DMA_Get_Line_IRQ_MFP ( void )
 {
-	return SCSI_DMA_IRQ_Line;
+	return SCSI_DMA.IRQ_Line;
 }
 
 

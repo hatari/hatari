@@ -109,13 +109,13 @@ const INTERCEPT_ACCESS_FUNC IoMemTable_TT[] =
 	{ 0xff8706, SIZE_BYTE, IoMem_VoidRead_00, IoMem_VoidWrite },                            /* No bus error here */
 	{ 0xff8707, SIZE_BYTE, IoMem_ReadWithoutInterception, IoMem_WriteWithoutInterception }, /* SCSI DMA Address Pointer (Lowest byte)  */
 	{ 0xff8708, SIZE_BYTE, IoMem_VoidRead_00, IoMem_VoidWrite },                            /* No bus error here */
-	{ 0xff8709, SIZE_BYTE, IoMem_ReadWithoutInterception, IoMem_WriteWithoutInterception }, /* SCSI DMA Byte Count (Highest byte)      */
+	{ 0xff8709, SIZE_BYTE, IoMem_ReadWithoutInterception, SCSI_DMA_ByteCount_WriteByte },	/* SCSI DMA Byte Count (Highest byte)      */
 	{ 0xff870a, SIZE_BYTE, IoMem_VoidRead_00, IoMem_VoidWrite },                            /* No bus error here */
-	{ 0xff870b, SIZE_BYTE, IoMem_ReadWithoutInterception, IoMem_WriteWithoutInterception }, /* SCSI DMA Byte Count (High byte)         */
+	{ 0xff870b, SIZE_BYTE, IoMem_ReadWithoutInterception, SCSI_DMA_ByteCount_WriteByte },	/* SCSI DMA Byte Count (High byte)         */
 	{ 0xff870c, SIZE_BYTE, IoMem_VoidRead_00, IoMem_VoidWrite },                            /* No bus error here */
-	{ 0xff870d, SIZE_BYTE, IoMem_ReadWithoutInterception, IoMem_WriteWithoutInterception }, /* SCSI DMA Byte Count (Low byte)          */
+	{ 0xff870d, SIZE_BYTE, IoMem_ReadWithoutInterception, SCSI_DMA_ByteCount_WriteByte },	/* SCSI DMA Byte Count (Low byte)          */
 	{ 0xff870e, SIZE_BYTE, IoMem_VoidRead_00, IoMem_VoidWrite },                            /* No bus error here */
-	{ 0xff870f, SIZE_BYTE, IoMem_ReadWithoutInterception, IoMem_WriteWithoutInterception }, /* SCSI DMA Byte Count (Lowest byte)       */
+	{ 0xff870f, SIZE_BYTE, IoMem_ReadWithoutInterception, SCSI_DMA_ByteCount_WriteByte },	/* SCSI DMA Byte Count (Lowest byte)       */
 	{ 0xff8710, SIZE_WORD, IoMem_ReadWithoutInterception, IoMem_WriteWithoutInterception }, /* SCSI Residue Data Register (High Word)  */
 	{ 0xff8712, SIZE_WORD, IoMem_ReadWithoutInterception, IoMem_WriteWithoutInterception }, /* SCSI Residue Data Register (Low Word)   */
 	{ 0xff8714, SIZE_WORD, SCSI_DMA_Status_ReadWord, SCSI_DMA_Ctrl_WriteWord },		/* SCSI Control register                   */

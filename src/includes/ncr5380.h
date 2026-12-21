@@ -21,8 +21,9 @@ void Ncr5380_IoMemTT_WriteByte(void);
 void Ncr5380_IoMemTT_ReadByte(void);
 uint8_t Ncr5380_Get_Line_IRQ_MFP ( void );
 
-void SCSI_DMA_Status_ReadWord(void);
-void SCSI_DMA_Ctrl_WriteWord(void);
-uint8_t SCSI_DMA_Get_Line_IRQ_MFP ( void );
+void	SCSI_DMA_ByteCount_WriteByte(void);
+void	SCSI_DMA_Status_ReadWord(void);
+void	SCSI_DMA_Ctrl_WriteWord(void);
+uint8_t	SCSI_DMA_Get_Line_IRQ_MFP ( void );
 
 #endif
