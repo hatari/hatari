@@ -628,8 +628,8 @@ static void raw_scsi_write_data(struct raw_scsi *rs, uae_u8 data)
 				r = fwrite(ScsiBus.buffer, 1, ScsiBus.data_len, ScsiBus.dmawrite_to_fh);
 				if (r != ScsiBus.data_len)
 				{
-					Log_Printf(LOG_ERROR, "Could not write bytes to HD image (%zu/%d).\n",
-					           r, ScsiBus.data_len);
+					Log_Printf(LOG_ERROR, "Could not write bytes to HD image (%d/%d).\n",
+					           (uint32_t)r, ScsiBus.data_len);
 					ScsiBus.status = HD_STATUS_ERROR;
 				}
 				ScsiBus.dmawrite_to_fh = NULL;
