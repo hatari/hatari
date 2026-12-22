@@ -794,10 +794,6 @@ static FDC_BUFFER_STRUCT	FDC_BUFFER;			/* Buffer of Timing/Byte to transfer with
 
 struct mfm_stream		MFM_STREAMS[ MAX_FLOPPYDRIVES ];
 
-static uint8_t DMADiskWorkSpace[ FDC_TRACK_BYTES_STANDARD*4+1000 ];/* Workspace used to transfer bytes between floppy and DMA */
-								/* It should be large enough to contain a whole track */
-								/* We use a x4 factor when we need to simulate HD and ED too */
-
 
 
 /*--------------------------------------------------------------*/
@@ -914,8 +910,6 @@ void	FDC_MemorySnapShot_Capture(bool bSave)
 	MemorySnapShot_Store(&FDC_DRIVES, sizeof(FDC_DRIVES));
 	MemorySnapShot_Store(&FDC_BUFFER, sizeof(FDC_BUFFER_STRUCT));
 	MemorySnapShot_Store(&MFM_STREAMS, sizeof(MFM_STREAMS));
-
-	MemorySnapShot_Store(DMADiskWorkSpace, sizeof(DMADiskWorkSpace));
 }
 
 
