@@ -137,7 +137,7 @@ static int HDC_GetCommandByteCount(SCSI_CTRLR *ctr)
 /**
  * Return the count specified in the current ACSI command block.
  */
-static int HDC_GetCount(SCSI_CTRLR *ctr)
+static uint32_t HDC_GetCount(SCSI_CTRLR *ctr)
 {
 	if (ctr->opcode < 0x20)
 		return ctr->command[4];			/* Class 0 */
@@ -149,7 +149,7 @@ static int HDC_GetCount(SCSI_CTRLR *ctr)
  * Get pointer to response buffer, set up size indicator - and allocate
  * a new buffer if it is not big enough
  */
-static uint8_t *HDC_PrepRespBuf(SCSI_CTRLR *ctr, int size)
+static uint8_t *HDC_PrepRespBuf(SCSI_CTRLR *ctr, uint32_t size)
 {
 	ctr->data_len = size;
 	ctr->offset = 0;
@@ -223,14 +223,14 @@ static void HDC_Cmd_Inquiry(SCSI_CTRLR *ctr)
 {
 	SCSI_DEV *dev = &ctr->devs[ctr->target];
 	uint8_t *buf;
-	int count;
+	uint32_t count;
 
 	count = HDC_GetCount(ctr);
 
 	LOG_TRACE(TRACE_SCSI_CMD, "HDC: INQUIRY (%s)\n", HDC_CmdInfoStr(ctr));
 
 	buf = HDC_PrepRespBuf(ctr, count);
-	if (count > (int)sizeof(inquiry_bytes))
+	if (count > sizeof(inquiry_bytes))
 	{
 		memset(&buf[sizeof(inquiry_bytes)], 0, count - sizeof(inquiry_bytes));
 		count = sizeof(inquiry_bytes);
@@ -261,7 +261,7 @@ static void HDC_Cmd_Inquiry(SCSI_CTRLR *ctr)
 static void HDC_Cmd_RequestSense(SCSI_CTRLR *ctr)
 {
 	SCSI_DEV *dev = &ctr->devs[ctr->target];
-	int nRetLen;
+	uint32_t nRetLen;
 	uint8_t *retbuf;
 
 	nRetLen = HDC_GetCount(ctr);
@@ -618,7 +618,7 @@ static void HDC_Cmd_ReadSector(SCSI_CTRLR *ctr)
 {
 	SCSI_DEV *dev = &ctr->devs[ctr->target];
 	uint8_t *buf;
-	int n;
+	size_t n;
 
 	dev->nLastBlockAddr = HDC_GetLBA(ctr);
 
@@ -1232,7 +1232,7 @@ static void Acsi_DmaTransfer(void)
 		if (STMemory_CheckAreaType(nDmaAddr, AcsiBus.data_len, ABFLAG_RAM | ABFLAG_ROM))
 		{
 #ifndef DISALLOW_HDC_WRITE
-			int wlen = fwrite(&STRam[nDmaAddr], 1, AcsiBus.data_len, AcsiBus.dmawrite_to_fh);
+			size_t wlen = fwrite(&STRam[nDmaAddr], 1, AcsiBus.data_len, AcsiBus.dmawrite_to_fh);
 			if (wlen != AcsiBus.data_len)
 			{
 				Log_Printf(LOG_ERROR, "Could not write all bytes to ACSI HD image.\n");

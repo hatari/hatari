@@ -83,9 +83,9 @@ typedef struct {
 	bool bDmaError;
 	short int status;           /* return code from the HDC operation */
 	uint8_t *buffer;              /* Response buffer */
-	int buffer_size;
-	int data_len;
-	int offset;                 /* Current offset into data buffer */
+	uint32_t buffer_size;
+	uint32_t data_len;
+	uint32_t offset;		/* Current offset into data buffer */
 	FILE *dmawrite_to_fh;
 	SCSI_DEV devs[8];
 } SCSI_CTRLR;

@@ -202,10 +202,6 @@ static void scsi_start_transfer(struct scsi_data *sd)
 
 static int scsi_send_data(struct scsi_data *sd, uae_u8 b)
 {
-	if (ScsiBus.offset < 0) {
-		write_log(_T("SCSI data offset is negative!\n"));
-		return 0;
-	}
 	if (sd->direction == 1) {
 		if (ScsiBus.offset >= ScsiBus.buffer_size) {
 			write_log (_T("SCSI data buffer overflow!\n"));
@@ -1316,7 +1312,7 @@ static void	SCSI_DMA_Check_Transfer(struct soft_scsi *ncr)
 		nDataLen = SCSI_DMA_Get_ByteCount();
 	}
 
-	if (nDataLen > (uint32_t)(ScsiBus.data_len - ScsiBus.offset))	// TODO : use uint32_t in data_len and offset
+	if (nDataLen > ScsiBus.data_len - ScsiBus.offset)
 		nDataLen = ScsiBus.data_len - ScsiBus.offset;
 
 	if (ncr_soft_scsi.dma_direction < 0)
