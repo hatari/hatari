@@ -506,7 +506,7 @@ DEBUGPRINT (( stderr , "Archive_CheckImageFile new file=%s\n", FileName ));
 		*pImageType = FLOPPY_IMAGE_TYPE_DIM;
 
 	/* Known extension found, return uncompressed size */
-	if ( pImageType != FLOPPY_IMAGE_TYPE_NONE )
+	if ( *pImageType != FLOPPY_IMAGE_TYPE_NONE )
 		return uncompressed_size;
 
 	Log_Printf ( LOG_ERROR, "Not an .ST, .MSA, .DIM, .IPF, .STX, .SCP or .RAW (KFS) file.\n" );
