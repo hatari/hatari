@@ -68,7 +68,7 @@ typedef struct scsi_data {
 	int direction;
 	uint8_t msgout[4];
 	uint8_t cmd[16];
-	int cmd_len;
+	uint32_t cmd_len;
 } SCSI_DEV;
 
 /**
@@ -82,10 +82,10 @@ typedef struct {
 	uint8_t opcode;
 	bool bDmaError;
 	short int status;           /* return code from the HDC operation */
-	uint8_t *buffer;              /* Response buffer */
+	uint8_t *buffer;            /* Response buffer */
 	uint32_t buffer_size;
 	uint32_t data_len;
-	uint32_t offset;		/* Current offset into data buffer */
+	uint32_t offset;            /* Current offset into data buffer */
 	FILE *dmawrite_to_fh;
 	SCSI_DEV devs[8];
 } SCSI_CTRLR;

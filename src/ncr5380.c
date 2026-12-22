@@ -151,7 +151,7 @@ struct soft_scsi ncr_soft_scsi;
 static const uae_s16 outcmd[] = { 0x04, 0x0a, 0x0c, 0x11, 0x2a, 0xaa, 0x15, 0x55, 0x0f, -1 };
 static const uae_s16 incmd[] = { 0x01, 0x03, 0x08, 0x0e, 0x12, 0x1a, 0x5a, 0x25, 0x28, 0x34, 0x37, 0x42, 0x43, 0xa8, 0x51, 0x52, 0xb9, 0xbd, 0xd8, 0xd9, 0xbe, -1 };
 static const uae_s16 nonecmd[] = { 0x00, 0x05, 0x06, 0x07, 0x09, 0x0b, 0x10, 0x16, 0x17, 0x19, 0x1b, 0x1d, 0x1e, 0x2b, 0x35, 0x45, 0x47, 0x48, 0x49, 0x4b, 0x4e, 0xa5, 0xa9, 0xba, 0xbc, 0xe0, 0xe3, 0xe4, -1 };
-static const uae_s16 scsicmdsizes[] = { 6, 10, 10, 12, 16, 12, 10, 6 };
+static const uint16_t scsicmdsizes[] = { 6, 10, 10, 12, 16, 12, 10, 6 };
 
 static uae_u8 ncr5380_bget(struct soft_scsi *scsi, int reg);
 void ncr5380_bput(struct soft_scsi *scsi, int reg, uae_u8 v);
@@ -457,7 +457,7 @@ static uae_u8 raw_scsi_get_data(struct raw_scsi *rs, bool next)
 	return raw_scsi_get_data_2(rs, next, true);
 }
 
-static int getmsglen(uae_u8 *msgp, int len)
+static uint32_t getmsglen(uae_u8 *msgp, uint32_t len)
 {
 	uae_u8 msg = msgp[0];
 	if (msg == 0 || (msg >= 0x02 && msg <= 0x1f) || msg >= 0x80)
@@ -472,7 +472,7 @@ static int getmsglen(uae_u8 *msgp, int len)
 
 static bool scsi_emulate_analyze (struct scsi_data *sd)
 {
-	int cmd_len, data_len;
+	uint32_t cmd_len, data_len;
 
 	data_len = ScsiBus.data_len;
 	cmd_len = scsicmdsizes[sd->cmd[0] >> 5];
@@ -558,7 +558,7 @@ static bool scsi_emulate_analyze (struct scsi_data *sd)
 
 static void scsi_emulate_cmd(struct scsi_data *sd)
 {
-	int i;
+	uint32_t i;
 
 	// fprintf(stderr,"scsi_emulate_cmd cmdlen=%i offset=%i\n", sd->cmd_len, ScsiBus.offset);
 	ScsiBus.byteCount = 0;
@@ -571,7 +571,7 @@ static void scsi_emulate_cmd(struct scsi_data *sd)
 static void raw_scsi_write_data(struct raw_scsi *rs, uae_u8 data)
 {
 	struct scsi_data *sd = rs->target;
-	int len;
+	uint32_t len;
 
 	switch (rs->bus_phase)
 	{
@@ -624,11 +624,11 @@ static void raw_scsi_write_data(struct raw_scsi *rs, uae_u8 data)
 #endif
 			if (ScsiBus.dmawrite_to_fh)
 			{
-				int r;
+				size_t r;
 				r = fwrite(ScsiBus.buffer, 1, ScsiBus.data_len, ScsiBus.dmawrite_to_fh);
 				if (r != ScsiBus.data_len)
 				{
-					Log_Printf(LOG_ERROR, "Could not write bytes to HD image (%d/%d).\n",
+					Log_Printf(LOG_ERROR, "Could not write bytes to HD image (%ld/%d).\n",
 					           r, ScsiBus.data_len);
 					ScsiBus.status = HD_STATUS_ERROR;
 				}
