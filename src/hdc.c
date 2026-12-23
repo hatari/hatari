@@ -1337,7 +1337,11 @@ short int HDC_ReadCommandByte(int addr)
 	if (Config_IsMachineFalcon())
 		ret = Ncr5380_ReadByte(addr);
 	else
+	{
 		ret = AcsiBus.status;		/* ACSI status */
+		if (bAcsiEmuOn )
+			HDC_Set_Line_IRQ_MFP ( HDC_IRQ_OFF );
+	}
 	return ret;
 }
 
