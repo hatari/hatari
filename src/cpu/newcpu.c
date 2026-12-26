@@ -3265,9 +3265,10 @@ kludge_me_do:
 #endif
 
 // 68030 MMU
-static void Exception_mmu030 (int nr, uaecptr oldpc)
+static void Exception_mmu030 (int nr)
 {
 	uae_u32 currpc = m68k_getpc (), newpc;
+	uaecptr oldpc = regs.instruction_pc;
 	int interrupt, vector_nr = nr;
 
 	interrupt = nr >= 24 && nr < 24 + 8;
@@ -3333,9 +3334,10 @@ static void Exception_mmu030 (int nr, uaecptr oldpc)
 }
 
 // 68040/060 MMU
-static void Exception_mmu (int nr, uaecptr oldpc)
+static void Exception_mmu (int nr)
 {
 	uae_u32 currpc = m68k_getpc (), newpc;
+	uaecptr oldpc = regs.instruction_pc;
 	int interrupt;
 	int vector_nr = nr;
 
@@ -3871,9 +3873,9 @@ static void ExceptionX (int nr, uaecptr address, uaecptr oldpc)
 		}
 		if (currprefs.mmu_model) {
 			if (currprefs.cpu_model == 68030)
-				Exception_mmu030(nr, m68k_getpc());
+				Exception_mmu030(nr);
 			else
-				Exception_mmu(nr, m68k_getpc());
+				Exception_mmu(nr);
 		} else {
 			Exception_normal(nr);
 		}
