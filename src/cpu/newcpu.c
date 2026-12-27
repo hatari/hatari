@@ -6983,6 +6983,33 @@ static void m68k_run_3ce (void)
 	CpuRunFuncNoret = true;
 #endif
 
+	const bool cpu060 = currprefs.cpu_model == 68060;
+	// Estimate one processor clock per uncharged instruction. The actual
+	// 68060 pipeline, instruction pairing and memory timing remain approximate.
+	int cache_cycles = cpu060 ? 4 * cpucycleunit : CYCLE_UNIT;
+	uae_u32 cache_cycle_denominator = 1;
+	uae_u32 cache_cycle_remainder = 0;
+	TRY_VOLATILE uae_u32 cache_cycle_fraction = 0;
+	if (cpu060) {
+		// Retain fractional units for the cache-only approximation. The GUI's
+		// multiplier is relative to the chipset clock; cpucycleunit includes
+		// an additional 040/060 approximation in multiplier mode.
+		uae_u64 numerator = 0;
+		if (currprefs.cpu_clock_multiplier >= 256) {
+			numerator = 4 * CYCLE_UNIT;
+			cache_cycle_denominator = currprefs.cpu_clock_multiplier >> 8;
+#ifndef WINUAE_FOR_HATARI		/* [NP] TODO : handle any cpu frequency, not just mulltiplier ? */
+		} else if (!currprefs.cpu_clock_multiplier && currprefs.cpu_frequency > 0) {
+			numerator = (uae_u64)4 * CYCLE_UNIT * (baseclock / 8);
+			cache_cycle_denominator = currprefs.cpu_frequency;
+#endif
+		}
+		if (numerator) {
+			cache_cycles = (int)(numerator / cache_cycle_denominator);
+			cache_cycle_remainder = (uae_u32)(numerator % cache_cycle_denominator);
+		}
+	}
+
 	while (!exit) {
 		check_debugger();
 		TRY(prb) {
@@ -6996,6 +7023,7 @@ static void m68k_run_3ce (void)
 				currcycle = CYCLE_UNIT / 2;	/* Assume at least 1 cycle per instruction */
 #endif
 				evt_t c = get_cycles();
+				const int pending = ce020_cycle_remainder;
 				r->instruction_pc = m68k_getpc();
 				const uae_u32 fetch_pc = m68k_getpci();
 				if (!fetch_and_prefetch040(r, fetch_pc)) {
@@ -7036,16 +7064,19 @@ static void m68k_run_3ce (void)
 						exit = true;
 				}
 
-				// workaround for situation when all accesses are cached
-				extracycles += (c == get_cycles());
+				// A charge smaller than a chipset cycle may still be pending.
+				// Only apply the 68060 cache-only estimate if no time was charged.
+				extracycles += (c == get_cycles() && (!cpu060 || pending == ce020_cycle_remainder));
 				if (extracycles == 4) {
 					extracycles = 0;
-					// Use the configured 68060 CPU clock for cache-only
-					// instructions. Keep the existing 68040 approximation.
+					cache_cycle_fraction += cache_cycle_remainder;
+					const bool carry = cache_cycle_fraction >= cache_cycle_denominator;
+					if (carry)
+						cache_cycle_fraction -= cache_cycle_denominator;
 #ifndef WINUAE_FOR_HATARI
-					x_do_cycles(currprefs.cpu_model == 68060 ? 4 * cpucycleunit : CYCLE_UNIT);
+					x_do_cycles(cache_cycles + carry);
 #else
-					M68000_AddCycles_CE ( currprefs.cpu_model == 68060 ? 4 : 2 );
+					M68000_AddCycles_CE ( ( cache_cycles + carry ) * 2 / CYCLE_UNIT );
 #endif
 				}
 
