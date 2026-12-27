@@ -6901,8 +6901,10 @@ static void m68k_run_3ce (void)
 					extracycles++;
 					if (extracycles >= 4) {
 						extracycles = 0;
-#ifdef WINUAE_FOR_HATARI
-						x_do_cycles(CYCLE_UNIT);
+#ifndef WINUAE_FOR_HATARI
+						// Use the configured 68060 CPU clock for cache-only
+						// instructions. Keep the existing 68040 approximation.
+						x_do_cycles(currprefs.cpu_model == 68060 ? 4 * cpucycleunit : CYCLE_UNIT);
 #else
 						M68000_AddCycles_CE ( 2 );
 #endif
