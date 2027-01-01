@@ -3303,6 +3303,9 @@ if ( CycInt_From_Opcode )		/* TEMP : to update CYCLES_COUNTER_VIDEO during an op
 		Video_AddInterruptHBL ( nHBL , Video_HBL_GetCurrentPos() );
 
 		RestartVideoCounter = false;
+#ifdef OLD_GET_POS_FORCE_INC
+		Video_GetPosition_ForceInc = 0;		/* TEMP : to update CYCLES_COUNTER_VIDEO during an opcode */
+#endif
 		return;
 	}
 
